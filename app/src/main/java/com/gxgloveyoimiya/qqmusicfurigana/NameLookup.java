@@ -262,7 +262,7 @@ final class NameLookup {
         }
     }
 
-    // ---------------- 本地缓存：QQ音乐数据目录下的 qqfurigana_names.tsv ----------------
+    // ---------------- 本地缓存：QQ音乐数据目录下的 qqmusicfurigana_names.tsv ----------------
 
     static synchronized void load() {
         if (loaded) return;
@@ -270,7 +270,7 @@ final class NameLookup {
         try {
             android.app.Application app = (android.app.Application) Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);
             if (app == null) return;
-            file = new File(app.getFilesDir(), "qqfurigana_names.tsv");
+            file = new File(app.getFilesDir(), "qqmusicfurigana_names.tsv");
             if (!file.exists()) return;
             for (String l : new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).split("\n")) {
                 String[] f = l.split("\t");

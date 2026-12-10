@@ -33,14 +33,14 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         Furigana.modulePath = sp.modulePath;
     }
 
-    static final String TAG = "QQFurigana";
+    static final String TAG = "QQMusicFurigana";
     static final boolean DEBUG = false;
 
     /** 注音字号相对正文的比例。 */
     static final float RUBY_SCALE = 0.5f;
 
     private static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "QQFurigana");
+        Thread t = new Thread(r, "QQMusicFurigana");
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
     });
@@ -68,8 +68,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         if (!"com.tencent.qqmusic".equals(lp.packageName) || !lp.packageName.equals(lp.processName)) return;
         ClassLoader cl = lp.classLoader;
-        try { // 调试用：setprop debug.qqfurigana.off 1 时整个模块不生效，用来对比原版表现
-            if ("1".equals(Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.qqfurigana.off"))) return;
+        try { // 调试用：setprop debug.qqmusicfurigana.off 1 时整个模块不生效，用来对比原版表现
+            if ("1".equals(Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.qqmusicfurigana.off"))) return;
         } catch (Throwable ignored) {
         }
         hookLoad(cl);
@@ -435,7 +435,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     /** 现场查人名读音用的单独线程（联网慢，不挡注音）。 */
     private static final java.util.concurrent.ExecutorService lookup = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         // 联网查读音：低优先级、守护线程，不和界面抢 CPU，也不拖住进程退出
-        Thread t = new Thread(r, "QQFurigana-lookup");
+        Thread t = new Thread(r, "QQMusicFurigana-lookup");
         t.setPriority(Thread.MIN_PRIORITY);
         t.setDaemon(true);
         return t;
