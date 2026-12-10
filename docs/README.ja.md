@@ -1,3 +1,5 @@
+<img src="icon.png" width="96" alt="">
+
 # QQ Music Furigana
 
 [简体中文](README.md) · **日本語** · [English](README.en.md)
