@@ -1,0 +1,18 @@
+# 编译产物
+build/
+**/build/
+.gradle/
+local.properties
+.idea/
+*.apk
+*.zip
+*.idsig
+# 签名密钥不进版本库（在 _toolchain）
+*.keystore
+*.jks
+*.keystore.properties
+# JVM 崩溃日志
+hs_err_pid*.log
+replay_pid*.log
+# 本地测试用的 jar（编译走 Maven）
+libs/

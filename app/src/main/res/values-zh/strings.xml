@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xposed_description">QQ音乐日文歌词自动标注振假名（结合上下文分词，有罗马音歌词时按罗马音校正读音）</string>
+</resources>

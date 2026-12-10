@@ -1,0 +1,65 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.gxgloveyoimiya.qqmusicfurigana'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'com.gxgloveyoimiya.qqmusicfurigana'
+        minSdk 31
+        targetSdk 37
+        versionCode 1
+        versionName '1.0'
+    }
+
+    def ksPath = System.getenv('SIGN_PROPS') ?: findProperty('signProps') ?: "${rootDir}/../../_toolchain/GXGLoveYoimiya.keystore.properties"
+    def ksFile = file(ksPath)
+    def ksProps = new Properties()
+    if (ksFile.exists()) ksFile.withInputStream { ksProps.load(it) }
+    else logger.warn("没有签名配置 ${ksFile}，使用 debug 密钥签名")
+    signingConfigs {
+        if (ksFile.exists()) {
+            gxg {
+                storeFile file(ksProps['storeFile'])
+                storePassword ksProps['storePassword']
+                keyAlias ksProps['keyAlias']
+                keyPassword ksProps['keyPassword']
+            }
+        }
+    }
+    def signing = ksFile.exists() ? signingConfigs.gxg : signingConfigs.debug
+    buildTypes {
+        debug { signingConfig signing }
+        release {
+            signingConfig signing
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        // 词典是已压缩的二进制，APK 里不再压缩可加快读取
+        resources { excludes += ['META-INF/LICENSE.md', 'META-INF/NOTICE.md', 'META-INF/CONTRIBUTORS.md'] }
+    }
+}
+
+dependencies {
+    compileOnly project(':xposed-stub')
+    // Kuromoji 分词 + UniDic 词典（Maven Central）
+    implementation 'com.atilika.kuromoji:kuromoji-unidic:0.9.0'
+}
+
+tasks.register('copyReleaseApk') {
+    def apk = layout.buildDirectory.file('outputs/apk/release/app-release.apk')
+    def dest = file("${rootDir}/../../QQMusicFurigana_v1.0.apk")
+    doNotTrackState('复制到共享目录，不做增量检查')
+    doLast {
+        java.nio.file.Files.copy(apk.get().asFile.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach { finalizedBy(tasks.named('copyReleaseApk')) }

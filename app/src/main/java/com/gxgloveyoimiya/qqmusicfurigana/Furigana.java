@@ -1,0 +1,579 @@
+package com.gxgloveyoimiya.qqmusicfurigana;
+
+import com.atilika.kuromoji.unidic.Token;
+import com.atilika.kuromoji.unidic.Tokenizer;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 振假名引擎：Kuromoji(IPADIC) 结合上下文分词得到读音，再拆出送り仮名，
+ * 只给汉字部分标注。若有该歌曲的罗马音歌词，则用它校正汉字读音（得到歌手实际唱法）。
+ */
+public final class Furigana {
+
+    /** 一段注音：text[start,end) 上方标注 reading（平假名）。 */
+    public static final class Ruby {
+        public final int start, end;
+        public final String reading;
+
+        Ruby(int start, int end, String reading) {
+            this.start = start;
+            this.end = end;
+            this.reading = reading;
+        }
+
+        @Override
+        public String toString() {
+            return start + "-" + end + ":" + reading;
+        }
+    }
+
+    private static volatile Tokenizer tokenizer;
+    /** 罗马音整句对不上的次数（只在后台单线程里用，供日志统计）。 */
+    static int romaMismatch;
+
+    private Furigana() {}
+
+    /** 模块 APK 路径（由 Hook.initZygote 设置），类加载器读不到资源时直接从 APK 里读。 */
+    public static volatile String modulePath;
+    private static java.util.zip.ZipFile apk;
+
+    static synchronized InputStream open(String path) throws java.io.IOException {
+        InputStream in = Furigana.class.getClassLoader().getResourceAsStream(path);
+        if (in != null) return new java.io.BufferedInputStream(in);
+        if (apk == null) {
+            if (modulePath == null) throw new java.io.IOException("找不到资源且没有模块路径: " + path + " loader=" + Furigana.class.getClassLoader());
+            apk = new java.util.zip.ZipFile(modulePath);
+        }
+        java.util.zip.ZipEntry e = apk.getEntry(path);
+        if (e == null) throw new java.io.IOException("APK 里没有 " + path + " (" + modulePath + ")");
+        return new java.io.BufferedInputStream(apk.getInputStream(e));
+    }
+
+    public static Tokenizer tokenizer() {
+        Tokenizer t = tokenizer;
+        if (t == null) {
+            synchronized (Furigana.class) {
+                t = tokenizer;
+                if (t == null) {
+                    // 不能用子类：loadDictionaries 按 getClass() 所在的包找词典
+                    Tokenizer.Builder b = new Tokenizer.Builder();
+                    tokenizer = t = b.build();
+                }
+            }
+        }
+        return t;
+    }
+
+    /** 歌词里偏好的读法（有罗马音时仍会按罗马音校正）。表：resources 里的 override.txt，每行“词=读音”。 */
+    static final java.util.Map<String, String> OVERRIDE = new java.util.HashMap<>();
+
+    static {
+        try (InputStream in = open("com/gxgloveyoimiya/qqmusicfurigana/override.txt")) {
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+            for (String l; (l = r.readLine()) != null; ) {
+                int eq = l.indexOf('=');
+                if (eq > 0 && !l.startsWith("#")) OVERRIDE.put(l.substring(0, eq).trim(), Kana.toHiragana(l.substring(eq + 1).trim()));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------- 艺人名单（日文维基百科：歌手/声优/作词作曲/乐队等词条名及其读音） ----------
+    private static volatile java.util.Map<String, String> names;
+    private static volatile int nameMax;
+
+    static java.util.Map<String, String> names() {
+        java.util.Map<String, String> m = names;
+        if (m != null) return m;
+        synchronized (Furigana.class) {
+            if (names != null) return names;
+            m = new java.util.concurrent.ConcurrentHashMap<>();
+            int max = 0;
+            try (InputStream in = open("com/gxgloveyoimiya/qqmusicfurigana/names.txt")) {
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+                for (String l; (l = r.readLine()) != null; ) {
+                    int t = l.indexOf('\t');
+                    if (t <= 0) continue;
+                    m.put(l.substring(0, t), l.substring(t + 1)); // 值：“带空格的写法\t带空格的读音”
+                    max = Math.max(max, t);
+                }
+            } catch (Exception ignored) {
+            }
+            nameMax = max;
+            return names = m;
+        }
+    }
+
+    /** 加入一个现场查到的名字（key 不含空格；value 同名单格式：“带空格的写法\t带空格的读音”）。 */
+    public static void addName(String key, String value) {
+        names().put(key, value);
+        synchronized (Furigana.class) {
+            nameMax = Math.max(nameMax, key.length());
+        }
+    }
+
+    public static boolean knowsName(String key) {
+        return names().containsKey(key);
+    }
+
+    /** 在 [from,to) 里按名单找人名（最长匹配），返回这些名字里汉字部分的注音；spans 收集每个名字的范围。 */
+    public static List<Ruby> nameRubies(String line, int from, int to, List<int[]> spans) {
+        java.util.Map<String, String> m = names();
+        List<Ruby> out = new ArrayList<>();
+        int i = from;
+        while (i < to) {
+            int hit = 0;
+            for (int len = Math.min(nameMax, to - i); len >= 2; len--) {
+                String sub = line.substring(i, i + len);
+                if (Kana.hasKanji(sub) && m.containsKey(sub)) {
+                    // 名字前后紧挨着汉字时可能只是长词的一部分，不算
+                    boolean glued = (i > 0 && Kana.isKanji(line.charAt(i - 1))) || (i + len < line.length() && Kana.isKanji(line.charAt(i + len)));
+                    if (glued) continue;
+                    String[] v = m.get(sub).split("\t");
+                    String[] sp = v[0].split(" "), rp = v.length > 1 ? v[1].split(" ") : new String[]{v[0]};
+                    if (v.length > 1 && sp.length == rp.length) {
+                        // 姓、名分开对齐：米津 玄師 / よねづ けんし
+                        int o = i;
+                        for (int q = 0; q < sp.length; q++) {
+                            split(sp[q], Kana.toHiragana(rp[q]), o, out);
+                            o += sp[q].length();
+                        }
+                    } else split(sub, Kana.toHiragana(String.join("", rp)), i, out);
+                    if (spans != null) spans.add(new int[]{i, i + len});
+                    hit = len;
+                    break;
+                }
+            }
+            i += hit > 0 ? hit : 1;
+        }
+        return out;
+    }
+
+    /** 用完释放词典（UniDic 约占 150MB），下次用时重新加载。 */
+    public static synchronized void release() {
+        tokenizer = null;
+    }
+
+    /**
+     * 词的假名读音。UniDic 的“发音”用长音符（キョー），“词元读音”是原形（ワラウ）：
+     * 没活用的词直接用词元读音；活用的词用发音，其中的长音符按词元读音对应位置还原。
+     */
+    static String reading(Token t) {
+        String pron = t.getPronunciation();
+        String lemma = t.getLemmaReadingForm();
+        if (pron == null || pron.equals("*") || pron.isEmpty()) return null;
+        if (lemma == null || lemma.equals("*")) lemma = "";
+        if (t.getSurface().equals(t.getLemma()) && !lemma.isEmpty()) return lemma; // 原形本身（飛べる 的词元是 飛ぶ，不能用）
+        // “发音”按实际音写，づ/ぢ 写成 ズ/ジ（気づく → キズク）；词元读音里是 ヅ/ヂ 的位置改回来
+        StringBuilder z = new StringBuilder(pron);
+        for (int i = 0; i < z.length() && i < lemma.length(); i++) {
+            if (z.charAt(i) == 'ズ' && lemma.charAt(i) == 'ヅ') z.setCharAt(i, 'ヅ');
+            else if (z.charAt(i) == 'ジ' && lemma.charAt(i) == 'ヂ') z.setCharAt(i, 'ヂ');
+        }
+        pron = z.toString();
+        if (pron.indexOf('ー') < 0) return pron;
+        StringBuilder b = new StringBuilder(pron);
+        for (int i = 0; i < b.length(); i++)
+            if (b.charAt(i) == 'ー' && i < lemma.length() && lemma.charAt(i) != 'ー') b.setCharAt(i, lemma.charAt(i));
+        // 活用词尾（遠ざけよう → トーザケヨー）：从末尾对齐，词面上是假名的位置直接用词面的假名
+        String sf = t.getSurface();
+        for (int i = sf.length() - 1, j = b.length() - 1; i >= 0 && j >= 0 && Kana.isKana(sf.charAt(i)); i--, j--) {
+            char k = Kana.toKatakana(sf.charAt(i));
+            if (b.charAt(j) == 'ー' && k != 'ー') b.setCharAt(j, k);
+        }
+        return b.toString();
+    }
+
+    /** 开头的作词/作曲等信息行（“词：xxx”“作曲 : xxx”）：冒号在前 8 个字内且冒号前没有假名。 */
+    static boolean isCredit(String line) {
+        int i = -1;
+        for (int k = 0; k < Math.min(line.length(), 9); k++) {
+            char c = line.charAt(k);
+            if (c == ':' || c == '：') { i = k; break; }
+        }
+        return i > 0 && !Kana.looksJapanese(line.substring(0, i));
+    }
+
+    /** 给一行歌词标注；romaji 为同一行的罗马音（没有则传 null）。不是日文时返回空列表。 */
+    public static List<Ruby> annotate(String line, String romaji) {
+        return annotate(line, romaji, false);
+    }
+
+    /** japaneseSong：整首已判定为日文歌时，没有假名的纯汉字行也照样标。 */
+    public static List<Ruby> annotate(String line, String romaji, boolean japaneseSong) {
+        if (line == null || line.isEmpty() || !Kana.hasKanji(line)) return Collections.emptyList();
+        if (isCredit(line)) return nameRubies(line, 0, line.length(), null); // 作词作曲行：只按艺人名单标人名
+        if (!japaneseSong && !Kana.looksJapanese(line)) return Collections.emptyList();
+        List<Ruby> rubies = new ArrayList<>();
+        List<Token> tokens = tokenizer().tokenize(line);
+        for (int ti = 0; ti < tokens.size(); ti++) {
+            Token t = tokens.get(ti);
+            String surface = t.getSurface();
+            if (!Kana.hasKanji(surface)) continue;
+            String reading = OVERRIDE.containsKey(surface) ? OVERRIDE.get(surface) : contextReading(tokens, ti, reading(t));
+            if (reading == null || reading.equals("*") || reading.isEmpty()) continue;
+            split(surface, Kana.toHiragana(reading), t.getPosition(), rubies);
+        }
+        // 跨几个词的固定读法（三日月、世界中…）：词典会拆开逐个读错，整体替换
+        List<int[]> fixedSpans = applyPhrases(line, rubies);
+        if (romaji != null && !rubies.isEmpty()) {
+            try {
+                List<Ruby> fixed = correct(line, rubies, tokens, romaji);
+                if (fixed != null) return fixed; // 整行和罗马音对上：每段读音都经过罗马音确认
+            } catch (Throwable ignored) {
+            }
+        }
+        // 没有罗马音可核对时，分词“拼凑”出来的读音不可信（多是词典里没有的人名/生僻词），宁可不标：
+        // 但若这段正好是艺人名单里的名字，就按名单里的实际读音标。
+        List<int[]> bad = unreliableRuns(line, tokens);
+        for (int[] f : fixedSpans) bad.removeIf(b -> f[0] <= b[0] && f[1] >= b[1]); // 固定读法覆盖的段是可信的
+        if (bad.isEmpty()) return rubies;
+        List<Ruby> out = new ArrayList<>();
+        for (Ruby r : rubies) {
+            boolean drop = false;
+            for (int[] b : bad) if (r.start < b[1] && r.end > b[0]) { drop = true; break; }
+            if (!drop) out.add(r);
+        }
+        List<int[]> named = new ArrayList<>();
+        List<Ruby> nr = nameRubies(line, 0, line.length(), named);
+        for (int k = 0; k < named.size(); k++) {
+            int[] n = named.get(k);
+            boolean covers = false;
+            for (int[] b : bad) if (n[0] <= b[0] && n[1] >= b[1]) covers = true;
+            if (!covers) continue;
+            out.removeIf(r -> r.start < n[1] && r.end > n[0]);
+            for (Ruby r : nr) if (r.start >= n[0] && r.end <= n[1]) out.add(r);
+        }
+        // 名单里也没有的不可信段：记下来，交给后台去词典网站查（查到后整句重算）
+        for (int[] b : bad) {
+            boolean got = false;
+            for (int[] n : named) if (n[0] <= b[0] && n[1] >= b[1]) got = true;
+            if (!got && b[1] - b[0] >= 2 && b[1] - b[0] <= 8) pendingWords.get().add(line.substring(b[0], b[1]));
+        }
+        out.sort((a, b) -> a.start - b.start);
+        return out;
+    }
+
+    /**
+     * 按前后文修正词典选错的读音（UniDic 对接尾辞常给一个固定读法）：
+     * 名词＋人 → じん（日本人、宇宙人；数词＋人 仍是 にん：三人、何人）；〜曜＋日 → び（金曜日）。
+     */
+    static String contextReading(List<Token> tokens, int i, String reading) {
+        if (reading == null) return null;
+        Token t = tokens.get(i);
+        Token prev = i > 0 ? tokens.get(i - 1) : null;
+        String s = t.getSurface();
+        if (prev == null || prev.getPosition() + prev.getSurface().length() != t.getPosition()) return reading;
+        if (s.equals("人") && reading.equals("ニン") && "接尾辞".equals(t.getPartOfSpeechLevel1())
+                && !"数詞".equals(prev.getPartOfSpeechLevel2()))
+            return "ジン";
+        if (s.equals("日") && reading.equals("ヒ") && prev.getSurface().endsWith("曜")) return "ビ";
+        return reading;
+    }
+
+    /** 把 override.txt 里多字的固定读法套到整行上；返回被套用的范围。 */
+    static List<int[]> applyPhrases(String line, List<Ruby> rubies) {
+        List<int[]> spans = new ArrayList<>();
+        for (java.util.Map.Entry<String, String> e : OVERRIDE.entrySet()) {
+            String k = e.getKey();
+            if (k.length() < 2) continue;
+            for (int at = line.indexOf(k); at >= 0; at = line.indexOf(k, at + k.length())) {
+                // 前后紧挨着汉字时可能是更长的词的一部分，不套
+                if (at > 0 && Kana.isKanji(line.charAt(at - 1)) || at + k.length() < line.length() && Kana.isKanji(line.charAt(at + k.length()))) continue;
+                final int a = at, b = at + k.length();
+                rubies.removeIf(r -> r.start < b && r.end > a);
+                split(k, e.getValue(), a, rubies);
+                spans.add(new int[]{a, b});
+            }
+        }
+        if (!spans.isEmpty()) rubies.sort((x, y) -> x.start - y.start);
+        return spans;
+    }
+
+    /** 词典读不准、等着上网查的词（汉字段）。每个线程各记各的，免得后台重算时把正在处理的下一首歌的记录清掉。 */
+    public static final ThreadLocal<java.util.Set<String>> pendingWords = ThreadLocal.withInitial(java.util.LinkedHashSet::new);
+
+    /**
+     * 找出读音不可信的连续汉字段：一段连着的汉字被拆成了好几个全是汉字的词，其中有单个汉字的词
+     * （例：幾田→幾+田(デン)、結月→結(ケツ)+月(ガツ)、米津玄師→米津+玄+師），
+     * 说明词典不认识这个词，只能一个字一个字地硬读。数字＋量词（一度、二人、三回）除外。
+     */
+    static List<int[]> unreliableRuns(String line, List<Token> tokens) {
+        List<int[]> out = new ArrayList<>();
+        int i = 0;
+        while (i < tokens.size()) {
+            if (!allKanji(tokens.get(i).getSurface())) { i++; continue; }
+            int j = i;
+            while (j + 1 < tokens.size() && allKanji(tokens.get(j + 1).getSurface())) j++;
+            if (j > i) {
+                boolean single = false, numberCounter = true;
+                for (int k = i; k <= j; k++) {
+                    Token t = tokens.get(k);
+                    // 单字词且是词典里很少用的读法（词条代价高）或人名用字，才算“硬读”；東京+駅 这种常见拆法不算
+                    if (t.getSurface().length() == 1 && ((cost(t) > 9000 && !"接尾辞".equals(t.getPartOfSpeechLevel1())) || "人名".equals(t.getPartOfSpeechLevel3()))) single = true;
+                    boolean num = "数詞".equals(t.getPartOfSpeechLevel2()) && "一二三四五六七八九十百千万何幾".indexOf(t.getSurface().charAt(0)) >= 0;
+                    boolean counter = k > i && (String.valueOf(t.getPartOfSpeechLevel3()).contains("助数詞") || "接尾辞".equals(t.getPartOfSpeechLevel1()));
+                    if (!(num || counter)) numberCounter = false;
+                }
+                // 整段都被拆成单个汉字（結+月、鏡+音）：词典显然不认识这个词
+                boolean allSingle = true;
+                for (int k = i; k <= j; k++) if (tokens.get(k).getSurface().length() != 1 || "接尾辞".equals(tokens.get(k).getPartOfSpeechLevel1())) allSingle = false;
+                if ((single || allSingle) && !numberCounter) {
+                    Token a = tokens.get(i), b = tokens.get(j);
+                    out.add(new int[]{a.getPosition(), b.getPosition() + b.getSurface().length()});
+                }
+            }
+            i = j + 1;
+        }
+        return out;
+    }
+
+    private static java.lang.reflect.Field fWord, fDict;
+
+    /** 词条代价：越高说明这个词/读法越少见。取不到时按常见处理。 */
+    static int cost(Token t) {
+        try {
+            if (fWord == null) {
+                java.lang.reflect.Field w = com.atilika.kuromoji.TokenBase.class.getDeclaredField("wordId");
+                java.lang.reflect.Field d = com.atilika.kuromoji.TokenBase.class.getDeclaredField("dictionary");
+                w.setAccessible(true);
+                d.setAccessible(true);
+                fDict = d;
+                fWord = w;
+            }
+            if (!t.isKnown()) return 100000;
+            return ((com.atilika.kuromoji.dict.Dictionary) fDict.get(t)).getWordCost((Integer) fWord.get(t));
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    private static boolean allKanji(String s) {
+        if (s.isEmpty()) return false;
+        for (int k = 0; k < s.length(); k++) if (!Kana.isKanji(s.charAt(k))) return false;
+        return true;
+    }
+
+    /** 把一个词的读音按送り仮名拆到各段汉字上。 */
+    /**
+     * 送假名的匹配：歌词常用历史假名（想ひ、思ふ、ゐる），词典给的却是现代读音（おもい、おもう、いる），
+     * 所以 ひ/ふ/へ/ほ/ゐ/ゑ/を/は 也允许对上对应的现代假名，免得送假名对不齐、读音盖到假名上。
+     */
+    private static String kanaClass(char c) {
+        switch (c) {
+            case 'ひ': return "[ひい]";
+            case 'ふ': return "[ふう]";
+            case 'へ': return "[へえ]";
+            case 'ほ': return "[ほお]";
+            case 'ゐ': return "[ゐい]";
+            case 'ゑ': return "[ゑえ]";
+            case 'を': return "[をお]";
+            case 'は': return "[はわ]";
+            default: return Pattern.quote(String.valueOf(c));
+        }
+    }
+
+    static void split(String surface, String reading, int offset, List<Ruby> out) {
+        // 分段：连续汉字 / 连续非汉字
+        List<int[]> segs = new ArrayList<>();
+        int i = 0;
+        while (i < surface.length()) {
+            boolean k = Kana.isKanji(surface.charAt(i));
+            int j = i;
+            while (j < surface.length() && Kana.isKanji(surface.charAt(j)) == k) j++;
+            segs.add(new int[]{i, j, k ? 1 : 0});
+            i = j;
+        }
+        StringBuilder re = new StringBuilder("^");
+        for (int[] s : segs) {
+            if (s[2] == 1) re.append("(.+?)");
+            else for (char c : Kana.toHiragana(surface.substring(s[0], s[1])).toCharArray()) re.append(kanaClass(c));
+        }
+        re.append("$");
+        Matcher m = Pattern.compile(re.toString()).matcher(reading);
+        if (m.matches()) {
+            int g = 1;
+            for (int[] s : segs) {
+                if (s[2] == 1) {
+                    String r = m.group(g++);
+                    out.add(new Ruby(offset + s[0], offset + s[1], r));
+                }
+            }
+        } else {
+            // 对不上（例如当字读音特殊），整个词标一个读音，但去掉首尾相同的假名
+            int a = 0, b = surface.length(), ra = 0, rb = reading.length();
+            while (a < b && ra < rb && !Kana.isKanji(surface.charAt(a)) && Kana.toHiragana(surface.substring(a, a + 1)).charAt(0) == reading.charAt(ra)) { a++; ra++; }
+            while (b > a && rb > ra && !Kana.isKanji(surface.charAt(b - 1)) && Kana.toHiragana(surface.substring(b - 1, b)).charAt(0) == reading.charAt(rb - 1)) { b--; rb--; }
+            if (a < b && ra < rb) out.add(new Ruby(offset + a, offset + b, reading.substring(ra, rb)));
+        }
+    }
+
+    /**
+     * 用罗马音校正：把整行变成罗马音正则，非汉字部分固定，汉字部分作为捕获组，
+     * 和这一行的罗马音整体匹配，捕获到的读音和分词结果“本质不同”时才替换。
+     */
+    static List<Ruby> correct(String line, List<Ruby> rubies, List<Token> tokens, String romajiLine) {
+        String roma = Kana.cleanRomaji(romajiLine);
+        if (roma.isEmpty()) return null;
+        // 非汉字部分的读音：假名直接用，助词用发音（は→わ），其他字符（英文字母）原样
+        String[] kanaAt = new String[line.length()];
+        for (Token t : tokens) {
+            String s = t.getSurface();
+            int p = t.getPosition();
+            boolean particle = t.getPartOfSpeechLevel1().equals("助詞") && (s.equals("は") || s.equals("へ") || s.equals("を"));
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                // 助词 は/へ/を 保留原字：romajiPattern 对它们单独处理（ha|wa 等），
+                // 若用发音（お）会被当成前一音节的长音、可省略，导致“を”被并进后面汉字的读音
+                if (particle) kanaAt[p + i] = s;
+                else if (Kana.isKana(c)) kanaAt[p + i] = Kana.toHiragana(String.valueOf(c));
+                else if (Character.isLetter(c) && c < 0x80) kanaAt[p + i] = "#" + Character.toLowerCase(c);
+                // 数字等：罗马音里会写成读法（24 → nijuuyon），用不限内容的占位，免得被并进汉字读音
+                else if (Character.isLetterOrDigit(c)) kanaAt[p + i] = "*";
+            }
+        }
+        // 相邻（中间没有假名）的注音合并成一组，避免拆分歧义
+        List<int[]> groups = new ArrayList<>(); // [rubyFrom, rubyTo)
+        for (int i = 0; i < rubies.size(); i++) {
+            if (!groups.isEmpty()) {
+                int[] last = groups.get(groups.size() - 1);
+                if (rubies.get(last[1] - 1).end == rubies.get(i).start) { last[1] = i + 1; continue; }
+            }
+            groups.add(new int[]{i, i + 1});
+        }
+        StringBuilder re = new StringBuilder("^");
+        int pos = 0;
+        StringBuilder kanaRun = new StringBuilder();
+        for (int[] g : groups) {
+            int gs = rubies.get(g[0]).start, ge = rubies.get(g[1] - 1).end;
+            appendLiteral(re, kanaAt, pos, gs, kanaRun);
+            // 优先按分词读音匹配，对不上才放开；避免两个汉字词之间只有空格时切错位置
+            StringBuilder pred = new StringBuilder();
+            for (int i = g[0]; i < g[1]; i++) pred.append(rubies.get(i).reading);
+            re.append("(").append(Kana.romajiPattern(pred.toString())).append("|[a-z]+?)");
+            pos = ge;
+        }
+        appendLiteral(re, kanaAt, pos, line.length(), kanaRun);
+        re.append("$");
+        Matcher m = Pattern.compile(re.toString()).matcher(roma);
+        if (!m.matches()) { romaMismatch++; return null; }
+
+        List<Ruby> out = new ArrayList<>();
+        for (int gi = 0; gi < groups.size(); gi++) {
+            int[] g = groups.get(gi);
+            String cap = m.group(gi + 1);
+            StringBuilder predicted = new StringBuilder();
+            for (int i = g[0]; i < g[1]; i++) predicted.append(rubies.get(i).reading);
+            if (Kana.canon(Kana.toRomaji(predicted.toString())).equals(Kana.canon(cap))) {
+                for (int i = g[0]; i < g[1]; i++) out.add(rubies.get(i));
+                continue;
+            }
+            String kana = Kana.fromRomaji(cap);
+            if (kana == null || kana.isEmpty()) {
+                // 捕获到的罗马音拼不成假名：只剩一两个字母（y、s 这种半个音节）说明这一行对齐错位了，整行都不用罗马音校正；
+                // 较长的多半是罗马音本身写法不规范（xi xi），这一段保留词典读音即可
+                if (cap.length() <= 2) {
+                    romaMismatch++;
+                    return null;
+                }
+                for (int i = g[0]; i < g[1]; i++) out.add(rubies.get(i));
+                continue;
+            }
+            // 罗马音对齐偶尔会错位：某个汉字的读音把旁边假名的音也吞进去（昇→おらのぼ、見→あたしみ、個→っこちょうだい）。
+            // 读音明显不像这几个汉字能有的（太长、太短、以小字开头），说明这一整行对齐错了，整行都不用罗马音校正
+            if (!plausibleReading(kana, rubies.get(g[0]).start, rubies.get(g[1] - 1).end, line)) {
+                romaMismatch++;
+                return null;
+            }
+            out.addAll(splitGroup(rubies, g[0], g[1], cap, kana));
+        }
+        return out;
+    }
+
+    /**
+     * 相邻几个汉字词一起被罗马音改了读音时（涙溢れ → なみだこぼ），尽量拆回每个词各自上方：
+     * 从两头把“读音和词典一致”的词剥出来，只剩一个词时它就是唱法不同的那个；拆不开才整组标一个读音。
+     */
+    static List<Ruby> splitGroup(List<Ruby> rubies, int from, int to, String cap, String kana) {
+        // 先剥头再剥尾、先剥尾再剥头各试一次（何想像：先剥头会把 なに 的 な 错当成 なん），
+        // 取剩下那个词的读音长度和词典读音最接近的一种
+        List<Ruby> a = peel(rubies, from, to, cap, true), b = peel(rubies, from, to, cap, false);
+        List<Ruby> best = a == null ? b : b == null ? a : diff(a, rubies) <= diff(b, rubies) ? a : b;
+        if (best != null) return best;
+        List<Ruby> whole = new ArrayList<>();
+        whole.add(new Ruby(rubies.get(from).start, rubies.get(to - 1).end, kana));
+        return whole;
+    }
+
+    /** 拆开后被改读音的那个词：新读音和词典读音的长度差。 */
+    private static int diff(List<Ruby> split, List<Ruby> rubies) {
+        for (Ruby r : split)
+            for (Ruby o : rubies)
+                if (o.start == r.start && o.end == r.end && !o.reading.equals(r.reading))
+                    return Math.abs(o.reading.length() - r.reading.length());
+        return 0;
+    }
+
+    private static List<Ruby> peel(List<Ruby> rubies, int from, int to, String cap, boolean headFirst) {
+        List<Ruby> head = new ArrayList<>(), tail = new ArrayList<>();
+        int a = from, b = to;
+        String rest = cap;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean doHead = (pass == 0) == headFirst;
+            while (b - a > 1) {
+                if (doHead) {
+                    Matcher m = Pattern.compile("^(?:" + Kana.romajiPattern(rubies.get(a).reading) + ")").matcher(rest);
+                    if (!m.find() || m.end() == 0 || m.end() >= rest.length()) break;
+                    head.add(rubies.get(a++));
+                    rest = rest.substring(m.end());
+                } else {
+                    Matcher m = Pattern.compile("(?:" + Kana.romajiPattern(rubies.get(b - 1).reading) + ")$").matcher(rest);
+                    if (!m.find() || m.start() == 0) break;
+                    tail.add(0, rubies.get(--b));
+                    rest = rest.substring(0, m.start());
+                }
+            }
+        }
+        if (b - a != 1) return null;
+        String k = Kana.fromRomaji(rest);
+        if (k == null || k.isEmpty()) return null;
+        List<Ruby> out = new ArrayList<>(head);
+        out.add(new Ruby(rubies.get(a).start, rubies.get(a).end, k));
+        out.addAll(tail);
+        return out;
+    }
+
+    /** 罗马音校正得到的读音是否像样：每个汉字 1~2 拍（单个汉字最多 3 拍），不以 っ/ん/小字/长音 开头。 */
+    static boolean plausibleReading(String kana, int start, int end, String line) {
+        int kanji = 0;
+        for (int i = start; i < end; i++) if (Kana.isKanji(line.charAt(i))) kanji++;
+        if (kanji == 0) return true;
+        if ("っんーゃゅょぁぃぅぇぉゎ".indexOf(kana.charAt(0)) >= 0) return false;
+        if (kana.indexOf('を') >= 0) return false; // を 只做助词，不会出现在汉字的读音里（見→うをみ、放→をはな 都是错位）
+        int morae = 0;
+        for (int i = 0; i < kana.length(); i++) if ("ゃゅょぁぃぅぇぉゎ".indexOf(kana.charAt(i)) < 0) morae++;
+        return morae >= kanji && morae <= kanji * 2 + 1;
+    }
+
+    private static void appendLiteral(StringBuilder re, String[] kanaAt, int from, int to, StringBuilder tmp) {
+        tmp.setLength(0);
+        for (int i = from; i < to; i++) {
+            String k = kanaAt[i];
+            if (k == null) continue;
+            if (k.equals("*")) {
+                if (tmp.length() > 0) { re.append(Kana.romajiPattern(tmp.toString())); tmp.setLength(0); }
+                if (i == from || !"*".equals(kanaAt[i - 1])) re.append("[a-z]*?");
+            } else if (k.startsWith("#")) {
+                if (tmp.length() > 0) { re.append(Kana.romajiPattern(tmp.toString())); tmp.setLength(0); }
+                re.append(k.substring(1));
+            } else tmp.append(k);
+        }
+        if (tmp.length() > 0) re.append(Kana.romajiPattern(tmp.toString()));
+    }
+}

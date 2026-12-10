@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xposed_description">QQ音楽の日本語歌詞に自動でふりがなを付けます（文脈に応じて単語を分割し、ローマ字歌詞があればそれに合わせて読みを補正します）</string>
+</resources>

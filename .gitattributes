@@ -1,0 +1,4 @@
+# 全部按 LF 存取：xposed_init、module.prop、*.sh 带 CRLF 会让模块失效
+* text=auto eol=lf
+*.png binary
+*.jar binary
