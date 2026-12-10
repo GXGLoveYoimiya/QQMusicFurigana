@@ -20,11 +20,18 @@ public final class Furigana {
     public static final class Ruby {
         public final int start, end;
         public final String reading;
+        /** 合并成一个词的注音原来的各段（折行把词切开时退回用各段）；没合并过为 null。 */
+        public final List<Ruby> parts;
 
         Ruby(int start, int end, String reading) {
+            this(start, end, reading, null);
+        }
+
+        Ruby(int start, int end, String reading, List<Ruby> parts) {
             this.start = start;
             this.end = end;
             this.reading = reading;
+            this.parts = parts;
         }
 
         @Override
@@ -226,7 +233,7 @@ public final class Furigana {
         if (romaji != null && !rubies.isEmpty()) {
             try {
                 List<Ruby> fixed = correct(line, rubies, tokens, romaji);
-                if (fixed != null) return fixed; // 整行和罗马音对上：每段读音都经过罗马音确认
+                if (fixed != null) return byWord(fixed, tokens); // 整行和罗马音对上：每段读音都经过罗马音确认
             } catch (Throwable ignored) {
             }
         }
@@ -234,7 +241,7 @@ public final class Furigana {
         // 但若这段正好是艺人名单里的名字，就按名单里的实际读音标。
         List<int[]> bad = unreliableRuns(line, tokens);
         for (int[] f : fixedSpans) bad.removeIf(b -> f[0] <= b[0] && f[1] >= b[1]); // 固定读法覆盖的段是可信的
-        if (bad.isEmpty()) return rubies;
+        if (bad.isEmpty()) return byWord(rubies, tokens);
         List<Ruby> out = new ArrayList<>();
         for (Ruby r : rubies) {
             boolean drop = false;
@@ -258,7 +265,64 @@ public final class Furigana {
             if (!got && b[1] - b[0] >= 2 && b[1] - b[0] <= 8) pendingWords.get().add(line.substring(b[0], b[1]));
         }
         out.sort((a, b) -> a.start - b.start);
+        return byWord(out, tokens);
+    }
+
+    /**
+     * 按日文注音的习惯，一个词标一个整体读音：词典按最短单位切词（不+器用、影+法師、一+世+一+代、１+０+回+目），
+     * 紧挨着的几段若同属一个复合词（接头辞＋词、词＋接尾辞、名词＋名词、数字＋量词），合成一段；
+     * 不同的词（涙｜溢れ、全部｜君、時折｜負け）仍各标各的。
+     */
+    static List<Ruby> byWord(List<Ruby> rubies, List<Token> tokens) {
+        if (rubies.size() < 2) return rubies;
+        List<Ruby> out = new ArrayList<>();
+        List<Ruby> run = new ArrayList<>();
+        for (Ruby r : rubies) {
+            if (!run.isEmpty()) {
+                Ruby p = run.get(run.size() - 1);
+                if (p.end == r.start && sameWord(tokenAt(tokens, p.end - 1), tokenAt(tokens, r.start))) { run.add(r); continue; }
+                out.add(join(run));
+                run.clear();
+            }
+            run.add(r);
+        }
+        out.add(join(run));
         return out;
+    }
+
+    private static Ruby join(List<Ruby> run) {
+        if (run.size() == 1) return run.get(0);
+        StringBuilder b = new StringBuilder();
+        List<Ruby> parts = new ArrayList<>();
+        for (Ruby r : run) {
+            b.append(r.reading);
+            if (r.parts != null) parts.addAll(r.parts);
+            else parts.add(r);
+        }
+        return new Ruby(run.get(0).start, run.get(run.size() - 1).end, b.toString(), parts);
+    }
+
+    private static Token tokenAt(List<Token> tokens, int pos) {
+        for (Token t : tokens) if (t.getPosition() <= pos && pos < t.getPosition() + t.getSurface().length()) return t;
+        return null;
+    }
+
+    /** a、b 两个相邻的词是否合起来是一个复合词。 */
+    private static boolean sameWord(Token a, Token b) {
+        if (a == null || b == null) return false;
+        if (a == b) return true;
+        // 后一个词带送假名（自分｜磨き、この先｜幸せ）：是另一个词，分开标
+        for (char c : b.getSurface().toCharArray()) if (!Kana.isKanji(c) && !Kana.isWideDigit(c)) return false;
+        // 名词后面的 君 在歌词里是“你”（全部｜君），不是称呼后缀 くん
+        if (b.getSurface().equals("君") && !"人名".equals(a.getPartOfSpeechLevel3())) return false;
+        String a1 = a.getPartOfSpeechLevel1(), b1 = b.getPartOfSpeechLevel1();
+        if ("接頭辞".equals(a1) || "接尾辞".equals(b1)) return true;
+        boolean aNum = "数詞".equals(a.getPartOfSpeechLevel2()) || Kana.isWideDigit(a.getSurface().charAt(0));
+        boolean bNum = "数詞".equals(b.getPartOfSpeechLevel2()) || Kana.isWideDigit(b.getSurface().charAt(0));
+        if (aNum && (bNum || String.valueOf(b.getPartOfSpeechLevel3()).contains("助数詞"))) return true;
+        if (bNum) return false; // 数字开始另一个词（二人｜一つ、一世｜一代）
+        // 名词＋名词（影＋法師、自問＋自答）；代名词（君、僕）是单独的词
+        return "名詞".equals(a1) && "名詞".equals(b1);
     }
 
     /**
@@ -275,6 +339,10 @@ public final class Furigana {
                 && !"数詞".equals(prev.getPartOfSpeechLevel2()))
             return "ジン";
         if (s.equals("日") && reading.equals("ヒ") && prev.getSurface().endsWith("曜")) return "ビ";
+        // 词典把 名词＋君 当成称呼后缀 くん；歌词里几乎都是“你”（全部君を → ぜんぶ きみ），人名后面才是 くん
+        if (s.equals("君") && reading.equals("クン") && !"人名".equals(prev.getPartOfSpeechLevel3())) return "キミ";
+        // 代词＋等：僕等 ぼくら、君等 きみら（词典读 とう）
+        if (s.equals("等") && "代名詞".equals(prev.getPartOfSpeechLevel1())) return "ラ";
         return reading;
     }
 

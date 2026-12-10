@@ -524,9 +524,15 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 List<Furigana.Ruby> whole = sentenceCache.get(s);
                 if (whole == null) continue;
                 List<Furigana.Ruby> part = new ArrayList<>();
-                for (Furigana.Ruby x : whole)
+                for (Furigana.Ruby x : whole) {
                     if (x.start >= off && x.end <= off + line.length())
                         part.add(new Furigana.Ruby(x.start - off, x.end - off, x.reading));
+                    else if (x.parts != null && x.start < off + line.length() && x.end > off)
+                        // 折行正好把一个词切开：这一半里放得下的各段照原样标
+                        for (Furigana.Ruby y : x.parts)
+                            if (y.start >= off && y.end <= off + line.length())
+                                part.add(new Furigana.Ruby(y.start - off, y.end - off, y.reading));
+                }
                 r = part;
                 break search;
             }
