@@ -19,7 +19,7 @@
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载 APK 并安装。
+1. 从 [Releases](https://github.com/GXGLoveYoimiya/QQMusicFurigana/releases) 下载 APK 并安装。
 2. 在 LSPosed 中启用模块。作用域是 QQ音乐（`com.tencent.qqmusic`），会自动勾选。
 3. 强行停止 QQ音乐，再重新打开。
 
@@ -44,4 +44,4 @@
 - [UniDic](https://clrd.ninjal.ac.jp/unidic/)：BSD / GPL / LGPL（本项目按 GPL 使用）
 - 内置人名名单整理自日文维基百科（CC BY-SA 4.0）
 
-本项目以 [GPL-3.0](LICENSE) 发布，与腾讯及 QQ音乐 无关。
+本项目以 [GPL-3.0](https://github.com/GXGLoveYoimiya/QQMusicFurigana/blob/main/LICENSE) 发布，与腾讯及 QQ音乐 无关。

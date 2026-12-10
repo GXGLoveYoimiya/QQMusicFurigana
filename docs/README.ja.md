@@ -19,7 +19,7 @@ QQ音楽の日本語歌詞の漢字にふりがなを付ける LSPosed モジュ
 
 ## インストール
 
-1. [Releases](../../releases) から APK をダウンロードしてインストールします。
+1. [Releases](https://github.com/GXGLoveYoimiya/QQMusicFurigana/releases) から APK をダウンロードしてインストールします。
 2. LSPosed でモジュールを有効にします。スコープは QQ音楽（`com.tencent.qqmusic`）で、自動で選択されます。
 3. QQ音楽を強制停止してから、もう一度開きます。
 
@@ -44,4 +44,4 @@ JDK 17 以降と Android SDK が必要です。`gradle assembleRelease` を実�
 - [UniDic](https://clrd.ninjal.ac.jp/unidic/)：BSD / GPL / LGPL（本プロジェクトでは GPL として使用）
 - 内蔵の人名リストは日本語版ウィキペディアから作成（CC BY-SA 4.0）
 
-本プロジェクトは [GPL-3.0](LICENSE) で公開しています。Tencent および QQ音楽とは関係ありません。
+本プロジェクトは [GPL-3.0](https://github.com/GXGLoveYoimiya/QQMusicFurigana/blob/main/LICENSE) で公開しています。Tencent および QQ音楽とは関係ありません。

@@ -19,7 +19,7 @@ An LSPosed module that adds furigana (reading aids) above the kanji in Japanese 
 
 ## Installation
 
-1. Download the APK from [Releases](../../releases) and install it.
+1. Download the APK from [Releases](https://github.com/GXGLoveYoimiya/QQMusicFurigana/releases) and install it.
 2. Enable the module in LSPosed. The scope is QQ Music (`com.tencent.qqmusic`) and is set automatically.
 3. Force-stop QQ Music and open it again.
 
@@ -44,4 +44,4 @@ JDK 17+ and the Android SDK are required. Run `gradle assembleRelease`. If no si
 - [UniDic](https://clrd.ninjal.ac.jp/unidic/): BSD / GPL / LGPL (used here under the GPL)
 - The built-in name list is derived from Japanese Wikipedia (CC BY-SA 4.0).
 
-This project is released under the [GPL-3.0](LICENSE). It is not affiliated with Tencent or QQ Music.
+This project is released under the [GPL-3.0](https://github.com/GXGLoveYoimiya/QQMusicFurigana/blob/main/LICENSE). It is not affiliated with Tencent or QQ Music.
