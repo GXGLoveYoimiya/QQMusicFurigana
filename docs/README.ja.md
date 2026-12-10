@@ -19,6 +19,7 @@ QQ音楽の日本語歌詞の漢字にふりがなを付ける LSPosed モジュ
 
 - Android 12 以降、root 化済みで LSPosed（または互換の Xposed フレームワーク）導入済み
 - QQ音楽（20.9.8.8 で動作確認）
+- 実機での動作確認は Xiaomi 15 Pro のみです。他の端末でも動作するはずですが、問題があれば [Issues](https://github.com/GXGLoveYoimiya/QQMusicFurigana/issues) でお知らせください。
 
 ## インストール
 

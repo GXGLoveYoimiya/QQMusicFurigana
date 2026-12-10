@@ -19,6 +19,7 @@ An LSPosed module that adds furigana (reading aids) above the kanji in Japanese 
 
 - Android 12 or later, rooted, with LSPosed (or a compatible Xposed framework)
 - QQ Music (tested on 20.9.8.8)
+- Only tested on a Xiaomi 15 Pro so far. Other devices should work too; if you run into problems, please open an [issue](https://github.com/GXGLoveYoimiya/QQMusicFurigana/issues).
 
 ## Installation
 
