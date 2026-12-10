@@ -1,6 +1,6 @@
 # QQ Music Furigana
 
-**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+[简体中文](README.md) · [日本語](README.ja.md) · **English**
 
 An LSPosed module that adds furigana (reading aids) above the kanji in Japanese lyrics in QQ Music.
 

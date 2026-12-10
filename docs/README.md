@@ -1,6 +1,6 @@
 # QQ Music Furigana
 
-[English](README.md) · **简体中文** · [日本語](README.ja.md)
+**简体中文** · [日本語](README.ja.md) · [English](README.en.md)
 
 一个 LSPosed 模块，在 QQ音乐的日文歌词汉字上方标注假名（振假名）。
 

@@ -1,6 +1,6 @@
 # QQ Music Furigana
 
-[English](README.md) · [简体中文](README.zh-CN.md) · **日本語**
+[简体中文](README.md) · **日本語** · [English](README.en.md)
 
 QQ音楽の日本語歌詞の漢字にふりがなを付ける LSPosed モジュールです。
 
