@@ -176,7 +176,10 @@ public final class Furigana {
         String lemma = t.getLemmaReadingForm();
         if (pron == null || pron.equals("*") || pron.isEmpty()) return null;
         if (lemma == null || lemma.equals("*")) lemma = "";
-        if (t.getSurface().equals(t.getLemma()) && !lemma.isEmpty()) return lemma; // 原形本身（飛べる 的词元是 飛ぶ，不能用）
+        // 原形本身（飛べる 的词元是 飛ぶ，不能用）。但词元读音只是发音的开头一截时不用：
+        // 三日 的“三”词元读音是 ミ（三つ 的词根），实际读 ミッ
+        if (t.getSurface().equals(t.getLemma()) && !lemma.isEmpty()
+                && !(pron.length() > lemma.length() && pron.startsWith(lemma))) return lemma;
         // “发音”按实际音写，づ/ぢ 写成 ズ/ジ（気づく → キズク）；词元读音里是 ヅ/ヂ 的位置改回来
         StringBuilder z = new StringBuilder(pron);
         for (int i = 0; i < z.length() && i < lemma.length(); i++) {
@@ -233,7 +236,7 @@ public final class Furigana {
         if (romaji != null && !rubies.isEmpty()) {
             try {
                 List<Ruby> fixed = correct(line, rubies, tokens, romaji);
-                if (fixed != null) return byWord(fixed, tokens); // 整行和罗马音对上：每段读音都经过罗马音确认
+                if (fixed != null) return byWord(fixed, tokens, line); // 整行和罗马音对上：每段读音都经过罗马音确认
             } catch (Throwable ignored) {
             }
         }
@@ -241,7 +244,7 @@ public final class Furigana {
         // 但若这段正好是艺人名单里的名字，就按名单里的实际读音标。
         List<int[]> bad = unreliableRuns(line, tokens);
         for (int[] f : fixedSpans) bad.removeIf(b -> f[0] <= b[0] && f[1] >= b[1]); // 固定读法覆盖的段是可信的
-        if (bad.isEmpty()) return byWord(rubies, tokens);
+        if (bad.isEmpty()) return compounds(line, byWord(rubies, tokens, line));
         List<Ruby> out = new ArrayList<>();
         for (Ruby r : rubies) {
             boolean drop = false;
@@ -265,7 +268,41 @@ public final class Furigana {
             if (!got && b[1] - b[0] >= 2 && b[1] - b[0] <= 8) pendingWords.get().add(line.substring(b[0], b[1]));
         }
         out.sort((a, b) -> a.start - b.start);
-        return byWord(out, tokens);
+        return compounds(line, byWord(out, tokens, line));
+    }
+
+    /**
+     * 复合词的读音：词典按小段读，不管复合词里的连浊、促音（心配事 しんぱい+こと、影法師 かげ+ほうし、一世一代 いち+せい…）。
+     * 没有罗马音可核对时，查过整词读音的直接用；没查过、又可能读错的（后半段 か/さ/た/は 行开头会连浊，或含单字段），
+     * 记下来交给后台去コトバンク查（查到后整句重算，以后也直接用）。
+     */
+    static List<Ruby> compounds(String line, List<Ruby> rubies) {
+        List<Ruby> out = null;
+        for (int i = 0; i < rubies.size(); i++) {
+            Ruby r = rubies.get(i);
+            if (r.parts == null) continue;
+            String w = line.substring(r.start, r.end);
+            boolean kanjiOnly = true;
+            for (char c : w.toCharArray()) if (!Kana.isKanji(c)) kanjiOnly = false;
+            if (!kanjiOnly) continue; // 数字＋量词按数字规则读
+            String v = names().get(w);
+            if (v != null) {
+                String rd = Kana.toHiragana(v.substring(v.indexOf('	') + 1).replace(" ", ""));
+                // 查到的读音和小段拼出来的长度差不多才用（防止查到同形的别的词）
+                if (Math.abs(rd.length() - r.reading.length()) <= 2 && !rd.equals(r.reading)) {
+                    if (out == null) out = new ArrayList<>(rubies);
+                    out.set(i, new Ruby(r.start, r.end, rd, r.parts));
+                }
+                continue;
+            }
+            boolean doubtful = false;
+            for (int k = 0; k < r.parts.size(); k++) {
+                Ruby p = r.parts.get(k);
+                if (p.end - p.start == 1 || k > 0 && "かきくけこさしすせそたちつてとはひふへほ".indexOf(p.reading.charAt(0)) >= 0) doubtful = true;
+            }
+            if (doubtful && w.length() <= 8) pendingWords.get().add(w);
+        }
+        return out == null ? rubies : out;
     }
 
     /**
@@ -273,14 +310,14 @@ public final class Furigana {
      * 紧挨着的几段若同属一个复合词（接头辞＋词、词＋接尾辞、名词＋名词、数字＋量词），合成一段；
      * 不同的词（涙｜溢れ、全部｜君、時折｜負け）仍各标各的。
      */
-    static List<Ruby> byWord(List<Ruby> rubies, List<Token> tokens) {
+    static List<Ruby> byWord(List<Ruby> rubies, List<Token> tokens, String line) {
         if (rubies.size() < 2) return rubies;
         List<Ruby> out = new ArrayList<>();
         List<Ruby> run = new ArrayList<>();
         for (Ruby r : rubies) {
             if (!run.isEmpty()) {
                 Ruby p = run.get(run.size() - 1);
-                if (p.end == r.start && sameWord(tokenAt(tokens, p.end - 1), tokenAt(tokens, r.start))) { run.add(r); continue; }
+                if (p.end == r.start && sameWord(tokenAt(tokens, p.end - 1), tokenAt(tokens, r.start), line)) { run.add(r); continue; }
                 out.add(join(run));
                 run.clear();
             }
@@ -308,7 +345,7 @@ public final class Furigana {
     }
 
     /** a、b 两个相邻的词是否合起来是一个复合词。 */
-    private static boolean sameWord(Token a, Token b) {
+    private static boolean sameWord(Token a, Token b, String line) {
         if (a == null || b == null) return false;
         if (a == b) return true;
         // 后一个词带送假名（自分｜磨き、この先｜幸せ）：是另一个词，分开标
@@ -320,7 +357,12 @@ public final class Furigana {
         boolean aNum = "数詞".equals(a.getPartOfSpeechLevel2()) || Kana.isWideDigit(a.getSurface().charAt(0));
         boolean bNum = "数詞".equals(b.getPartOfSpeechLevel2()) || Kana.isWideDigit(b.getSurface().charAt(0));
         if (aNum && (bNum || String.valueOf(b.getPartOfSpeechLevel3()).contains("助数詞"))) return true;
-        if (bNum) return false; // 数字开始另一个词（二人｜一つ、一世｜一代）
+        if (bNum) { // 数词后面紧跟假名是“数数”的另一个词（二人｜一つ）；一世一代 这种仍是一个词
+            int e = b.getPosition() + b.getSurface().length();
+            if (e < line.length() && Kana.isKana(line.charAt(e))) return false;
+            // 后面还接着汉字：四字熟语的后半（一世｜一代、三日｜三晩）
+            if (e < line.length() && Kana.isKanji(line.charAt(e)) && ("名詞".equals(a1) || "接尾辞".equals(a1))) return true;
+        }
         // 名词＋名词（影＋法師、自問＋自答）；代名词（君、僕）是单独的词
         return "名詞".equals(a1) && "名詞".equals(b1);
     }
