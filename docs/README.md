@@ -1,47 +1,47 @@
 # QQ Music Furigana
 
-**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+[English](README.md) · **简体中文** · [日本語](README.ja.md)
 
-An LSPosed module that adds furigana (reading aids) above the kanji in Japanese lyrics in QQ Music.
+一个 LSPosed 模块，在 QQ音乐的日文歌词汉字上方标注假名（振假名）。
 
-## Features
+## 功能
 
-- Furigana is drawn above every kanji word in the lyrics view, the cover-page lyric line and the mini player. It is always centered over its own word, and it follows the lyric's colour, karaoke highlight and outline.
-- Readings are chosen by context, using Kuromoji with the UniDic dictionary.
-- When the song has romaji lyrics, readings are checked against them. This catches song-specific readings such as 運命 sung as *sadame*, or 本気 as *maji*.
-- Artist names (singers, voice actors, composers, bands) are read from a built-in list. Names not on the list are looked up online and cached.
-- Chinese lyrics and Chinese translations are left alone.
+- 歌词页、封面页单行歌词和底部迷你播放条都会显示注音。注音始终在对应汉字正上方居中，颜色、卡拉OK 高亮、描边都跟随歌词。
+- 用 Kuromoji + UniDic 词典结合上下文分词，选出读音。
+- 歌曲有罗马音歌词时，按罗马音校正读音，能标出歌里的特殊唱法（比如 運命 唱作 さだめ、本気 唱作 マジ）。
+- 歌手、声优、作词作曲者、乐队等人名按内置名单标注；名单里没有的，会联网查询并缓存。
+- 中文歌词和中文翻译不会被标注。
 
-## Requirements
+## 要求
 
-- Android 12 or later, rooted, with LSPosed (or a compatible Xposed framework)
-- QQ Music (tested on 20.9.8.8)
+- Android 12 及以上，已 Root，装有 LSPosed（或兼容的 Xposed 框架）
+- QQ音乐（在 20.9.8.8 上测试）
 
-## Installation
+## 安装
 
-1. Download the APK from [Releases](https://github.com/GXGLoveYoimiya/QQMusicFurigana/releases) and install it.
-2. Enable the module in LSPosed. The scope is QQ Music (`com.tencent.qqmusic`) and is set automatically.
-3. Force-stop QQ Music and open it again.
+1. 从 [Releases](https://github.com/GXGLoveYoimiya/QQMusicFurigana/releases) 下载 APK 并安装。
+2. 在 LSPosed 中启用模块。作用域是 QQ音乐（`com.tencent.qqmusic`），会自动勾选。
+3. 强行停止 QQ音乐，再重新打开。
 
-The module has no settings screen.
+模块没有设置界面。
 
-## Network access
+## 联网说明
 
-Lookups run inside QQ Music only for names and words that are not in the built-in dictionaries. The name or word (nothing else) is sent to Moegirlpedia, Kotobank, Japanese Wikipedia and Niconico Pedia. Results are cached in QQ Music's private data folder (`qqfurigana_names.tsv`).
+只有遇到内置词典里没有的人名或词语时，才会在 QQ音乐 进程内联网查询。发送的只有这个名字或词语本身，依次查询萌娘百科、Kotobank、日文维基百科、ニコニコ大百科。结果缓存在 QQ音乐 的私有数据目录（`qqfurigana_names.tsv`）。
 
-## Limitations
+## 局限
 
-- Readings are a best effort. Without romaji lyrics, unusual readings (ateji, song-specific readings) can't be detected.
-- The module hooks QQ Music's internal classes, so a QQ Music update may break it.
+- 注音尽量准确，但不保证全对。没有罗马音歌词时，无法识别特殊读法（当て字、歌里的独特唱法）。
+- 模块依赖 QQ音乐 的内部类，QQ音乐 更新后可能失效。
 
-## Building
+## 编译
 
-JDK 17+ and the Android SDK are required. Run `gradle assembleRelease`. If no signing config is found, the build is signed with the debug key.
+需要 JDK 17+ 和 Android SDK，运行 `gradle assembleRelease` 即可。找不到签名配置时用 debug 密钥签名。
 
-## Credits & licenses
+## 致谢与许可
 
-- [Kuromoji](https://github.com/atilika/kuromoji): Apache License 2.0
-- [UniDic](https://clrd.ninjal.ac.jp/unidic/): BSD / GPL / LGPL (used here under the GPL)
-- The built-in name list is derived from Japanese Wikipedia (CC BY-SA 4.0).
+- [Kuromoji](https://github.com/atilika/kuromoji)：Apache License 2.0
+- [UniDic](https://clrd.ninjal.ac.jp/unidic/)：BSD / GPL / LGPL（本项目按 GPL 使用）
+- 内置人名名单整理自日文维基百科（CC BY-SA 4.0）
 
-This project is released under the [GPL-3.0](https://github.com/GXGLoveYoimiya/QQMusicFurigana/blob/main/LICENSE). It is not affiliated with Tencent or QQ Music.
+本项目以 [GPL-3.0](https://github.com/GXGLoveYoimiya/QQMusicFurigana/blob/main/LICENSE) 发布，与腾讯及 QQ音乐 无关。
