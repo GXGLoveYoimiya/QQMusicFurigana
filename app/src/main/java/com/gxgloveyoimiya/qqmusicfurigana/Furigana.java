@@ -474,7 +474,6 @@ public final class Furigana {
         return true;
     }
 
-    /** 把一个词的读音按送り仮名拆到各段汉字上。 */
     /**
      * 送假名的匹配：歌词常用历史假名（想ひ、思ふ、ゐる），词典给的却是现代读音（おもい、おもう、いる），
      * 所以 ひ/ふ/へ/ほ/ゐ/ゑ/を/は 也允许对上对应的现代假名，免得送假名对不齐、读音盖到假名上。
@@ -493,6 +492,7 @@ public final class Furigana {
         }
     }
 
+    /** 把一个词的读音按送り仮名拆到各段汉字上。 */
     static void split(String surface, String reading, int offset, List<Ruby> out) {
         // 分段：连续汉字 / 连续非汉字
         List<int[]> segs = new ArrayList<>();
