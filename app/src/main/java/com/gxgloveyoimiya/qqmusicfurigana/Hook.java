@@ -60,6 +60,13 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     /** 当前正在绘制的歌词行文本（每个线程一份）。 */
     private static final ThreadLocal<String> drawingLine = new ThreadLocal<>();
     private static final String NONE = new String("");
+    /** 正在画的是翻译行：不标注音（翻译常和原文同字，按文字区分不了，只能按行对象区分）。 */
+    private static final String TRANS = new String("");
+    /** 已认出的翻译行对象（弱引用，行重新排版后旧对象自动回收）。 */
+    private static final java.util.Set<Object> transLines =
+            java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+    /** 翻译歌词对象 → 上次收集时的行签名（只在主线程读写）。 */
+    private static final java.util.Map<Object, Integer> transSig = new java.util.WeakHashMap<>();
     private static final ThreadLocal<java.util.ArrayDeque<String>> lineStack = ThreadLocal.withInitial(java.util.ArrayDeque::new);
     private static final ThreadLocal<Boolean> inRuby = new ThreadLocal<>();
     private static final ThreadLocal<Paint> rubyPaint = ThreadLocal.withInitial(Paint::new);
@@ -75,6 +82,9 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         hookLoad(cl);
         hookLineDraw(cl, "com.lyricengine.base.v", "a");
         hookLineDraw(cl, "com.lyricengine.ui.base.f", "mText");
+        for (String v : new String[]{"com.lyricengine.ui.LineFeedAnimationLyricView$InnerLyricView",
+                "com.lyricengine.ui.MultiAnimationLyricView$InnerLyricView", "com.lyricengine.ui.MultiLyricView$d"})
+            hookTransOwner(cl, v);
         hookCanvas();
         // 底部迷你播放条、播放页顶部的单行歌词（SingleLyricView）也只有一行高，注音会被父容器切掉：
         // 布局后让上面几层不裁剪子内容（只放开裁剪，不改大小和位置）
@@ -554,7 +564,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 Object t = XposedHelpers.getObjectField(p.thisObject, textField);
                 // 嵌套调用时保存外层，after 里恢复（Vector 的旧 API 没有 setObjectExtra，自己用栈）
                 lineStack.get().push(drawingLine.get() == null ? NONE : drawingLine.get());
-                drawingLine.set(t instanceof String ? (String) t : null);
+                if (transLines.contains(p.thisObject)) drawingLine.set(TRANS);
+                else drawingLine.set(t instanceof String ? (String) t : null);
             }
 
             @Override
@@ -576,11 +587,85 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         Log.i(TAG, "已挂钩 " + cls + " 的 " + n + " 个绘制方法");
     }
 
+    /** 歌词控件绘制前，把它的翻译歌词（trLyric，原文下面那一行行翻译）的行对象记进 transLines。 */
+    private void hookTransOwner(ClassLoader cl, String cls) {
+        Class<?> c = XposedHelpers.findClassIfExists(cls, cl);
+        if (c == null) return;
+        final java.lang.reflect.Field tf;
+        try {
+            tf = c.getDeclaredField("trLyric");
+            tf.setAccessible(true);
+        } catch (Throwable e) {
+            Log.w(TAG, cls + " 找不到 trLyric: " + e);
+            return;
+        }
+        XposedBridge.hookAllMethods(c, "onDraw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    markTrans(tf.get(p.thisObject));
+                } catch (Throwable e) {
+                    if (DEBUG) Log.w(TAG, "取翻译行失败", e);
+                }
+            }
+        });
+    }
+
+    /** 歌词 k.e（句子列表）、句子 u.e / u.f（两种行对象列表：旧 v / 新 SentenceUI20）。每帧都要读，字段只反射一次。 */
+    private static java.lang.reflect.Field lyricSentences, sentenceLinesOld, sentenceLinesNew;
+
+    /** 记下翻译歌词里所有句子的行对象。每帧都会调用：先只算签名，行数或末行对象变了（重新排版）才收集。 */
+    private static void markTrans(Object tr) throws IllegalAccessException {
+        if (tr == null) return;
+        if (lyricSentences == null) lyricSentences = field(tr.getClass(), "e");
+        Object list = lyricSentences.get(tr);
+        if (!(list instanceof List) || ((List<?>) list).isEmpty()) return;
+        List<?> sentences = (List<?>) list;
+        if (sentenceLinesNew == null) {
+            Class<?> u = sentences.get(0).getClass();
+            sentenceLinesOld = field(u, "e");
+            sentenceLinesNew = field(u, "f");
+        }
+        int sig = 1;
+        for (Object u : sentences) {
+            sig = sig(sig, sentenceLinesOld.get(u));
+            sig = sig(sig, sentenceLinesNew.get(u));
+        }
+        Integer old = transSig.get(tr);
+        if (old != null && old == sig) return;
+        transSig.put(tr, sig);
+        for (Object u : sentences) {
+            Object a = sentenceLinesOld.get(u), b = sentenceLinesNew.get(u);
+            if (a instanceof List) transLines.addAll((List<?>) a);
+            if (b instanceof List) transLines.addAll((List<?>) b);
+        }
+    }
+
+    private static java.lang.reflect.Field field(Class<?> c, String name) {
+        for (Class<?> k = c; k != null; k = k.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = k.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        throw new IllegalStateException(c.getName() + " 没有字段 " + name);
+    }
+
+    private static int sig(int sig, Object l) {
+        if (!(l instanceof List)) return sig;
+        List<?> ls = (List<?>) l;
+        sig = sig * 31 + ls.size();
+        return ls.isEmpty() ? sig : sig * 31 + System.identityHashCode(ls.get(ls.size() - 1));
+    }
+
     private void hookCanvas() {
         XC_MethodHook h = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam p) {
                 String line = drawingLine.get();
+                if (line == TRANS) return;
                 BitmapLine[] bh = bitmapText.get();
                 if (line == null && bh != null && bh[0] == null && p.args[0] instanceof String) {
                     bh[0] = new BitmapLine((String) p.args[0], (Float) p.args[1], (Float) p.args[2], new Paint((Paint) p.args[3]));

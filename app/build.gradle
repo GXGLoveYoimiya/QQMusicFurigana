@@ -10,8 +10,8 @@ android {
         applicationId 'com.gxgloveyoimiya.qqmusicfurigana'
         minSdk 31
         targetSdk 37
-        versionCode 2
-        versionName '1.1'
+        versionCode 3
+        versionName '1.2'
     }
 
     def ksPath = System.getenv('SIGN_PROPS') ?: findProperty('signProps') ?: "${rootDir}/../../_toolchain/GXGLoveYoimiya.keystore.properties"
