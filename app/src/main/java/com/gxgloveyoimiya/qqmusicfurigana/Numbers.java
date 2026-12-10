@@ -39,6 +39,7 @@ final class Numbers {
     /** 给行里的全角数字加注音（已被词典整词标过的，如 １人 ひとり，不动）；量词的注音按需改写。 */
     static void annotate(String line, List<Furigana.Ruby> rubies) {
         int i = 0, n = line.length();
+        boolean added = false;
         while (i < n) {
             if (!Kana.isWideDigit(line.charAt(i))) { i++; continue; }
             int a = i;
@@ -48,6 +49,8 @@ final class Numbers {
                 if (Kana.isWideDigit(c)) { v.append((char) (c - '０' + '0')); i++; continue; }
                 // 千位分隔符：１，０００
                 if ((c == '，' || c == ',') && threeDigits(line, i + 1)) { i++; continue; }
+                // 小数点：１．５ いってんご
+                if ((c == '．' || c == '.') && v.indexOf(".") < 0 && i + 1 < n && Kana.isWideDigit(line.charAt(i + 1))) { v.append('.'); i++; continue; }
                 break;
             }
             int b = i;
@@ -60,6 +63,7 @@ final class Numbers {
             char next = b < n ? line.charAt(b) : 0;
             String[] r = read(v.toString(), next);
             rubies.add(new Furigana.Ruby(a, b, r[0]));
+            added = true;
             if (r[1] != null && counter != null) {
                 // 量词自己的注音：只有一个字时直接换；是更长的词（分間）时只换开头那个字的读音
                 String base = baseOf(next);
@@ -69,7 +73,7 @@ final class Numbers {
                 rubies.set(ci, new Furigana.Ruby(counter.start, counter.end, now));
             }
         }
-        rubies.sort((x, y) -> x.start - y.start);
+        if (added) rubies.sort((x, y) -> x.start - y.start);
     }
 
     private static boolean threeDigits(String s, int from) {
@@ -87,6 +91,17 @@ final class Numbers {
 
     /** 数字串 + 紧跟的字 → {数字读音, 量词读音（不用改时为 null）} */
     static String[] read(String digits, char next) {
+        int dot = digits.indexOf('.');
+        if (dot >= 0) { // 小数：整数部分 + てん + 小数部分逐位读；后面的量词按词典读
+            String ip = digits.substring(0, dot);
+            String head = ip.isEmpty() || ip.equals("0") ? "れい" : read(ip, (char) 0)[0];
+            if (head.endsWith("いち")) head = head.substring(0, head.length() - 2) + "いっ";
+            else if (head.endsWith("はち")) head = head.substring(0, head.length() - 2) + "はっ";
+            else if (head.endsWith("じゅう")) head = head.substring(0, head.length() - 3) + "じゅっ";
+            StringBuilder b = new StringBuilder(head).append("てん");
+            for (char c : digits.substring(dot + 1).toCharArray()) b.append(c == '0' ? "ぜろ" : D[c - '0']);
+            return new String[]{b.toString(), null};
+        }
         if (digits.length() > 1 && digits.charAt(0) == '0' || digits.length() > 16) {
             StringBuilder b = new StringBuilder(); // ００７：逐位读
             for (char c : digits.toCharArray()) b.append(c == '0' ? "ぜろ" : D[c - '0']);
@@ -136,7 +151,7 @@ final class Numbers {
             else if (kRow && num.endsWith("ろく")) sok = num.substring(0, num.length() - 2) + "ろっ";
             else if (kRow && num.endsWith("ひゃく")) sok = num.substring(0, num.length() - 3) + "ひゃっ";
             if (sok != null) return new String[]{sok, hCounter ? H.get(next)[2] : base};
-            if (num.endsWith("ん")) { // さん、せん、まん
+            if (num.endsWith("ん") && !num.endsWith("よん")) { // さん、せん、まん（４本 是 よんほん，不变浊）
                 if (hCounter) return new String[]{num, H.get(next)[1]};
                 if (K_AFTER_N.containsKey(next)) return new String[]{num, K_AFTER_N.get(next)};
             }

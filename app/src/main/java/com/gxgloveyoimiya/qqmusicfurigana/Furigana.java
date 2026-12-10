@@ -438,7 +438,7 @@ public final class Furigana {
                 if (particle) kanaAt[p + i] = s;
                 else if (Kana.isKana(c)) kanaAt[p + i] = Kana.toHiragana(String.valueOf(c));
                 else if (Character.isLetter(c) && c < 0x80) kanaAt[p + i] = "#" + Character.toLowerCase(c);
-                // 数字等：罗马音里会写成读法（24 → nijuuyon），用不限内容的占位，免得被并进汉字读音
+                // 半角数字等：罗马音里会写成读法（24 → nijuuyon），用不限内容的占位，免得被并进汉字读音（全角数字有自己的注音，不走这里）
                 else if (Character.isLetterOrDigit(c)) kanaAt[p + i] = "*";
             }
         }
@@ -546,6 +546,12 @@ public final class Furigana {
         }
         if (b - a != 1) return null;
         String k = Kana.fromRomaji(rest);
+        // 剩下的以半个促音结尾（１０回 jikkai 剥掉 kai 后剩 jik）：那个辅音就是 っ
+        char last = rest.isEmpty() ? 'a' : rest.charAt(rest.length() - 1);
+        if (k == null && rest.length() > 1 && "aiueon".indexOf(last) < 0 && b < to) {
+            String k0 = Kana.fromRomaji(rest.substring(0, rest.length() - 1));
+            if (k0 != null && !k0.isEmpty()) k = k0 + "っ";
+        }
         if (k == null || k.isEmpty()) return null;
         List<Ruby> out = new ArrayList<>(head);
         out.add(new Ruby(rubies.get(a).start, rubies.get(a).end, k));
