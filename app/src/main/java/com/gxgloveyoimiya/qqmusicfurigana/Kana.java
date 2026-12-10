@@ -17,6 +17,15 @@ public final class Kana {
     public static boolean isKana(char c) { return isHiragana(c) || isKatakana(c); }
     public static char toKatakana(char c) { return c >= 0x3041 && c <= 0x3096 ? (char) (c + 0x60) : c; }
 
+    /** 全角数字（０～９）：和汉字一样要标读音。 */
+    public static boolean isWideDigit(char c) { return c >= '０' && c <= '９'; }
+
+    /** 有要标注音的字（汉字或全角数字）。 */
+    public static boolean hasRubyTarget(CharSequence s) {
+        for (int i = 0; i < s.length(); i++) if (isKanji(s.charAt(i)) || isWideDigit(s.charAt(i))) return true;
+        return false;
+    }
+
     public static boolean hasKanji(CharSequence s) {
         for (int i = 0; i < s.length(); i++) if (isKanji(s.charAt(i))) return true;
         return false;

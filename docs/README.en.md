@@ -10,6 +10,7 @@ An LSPosed module that adds furigana (reading aids) above the kanji in Japanese 
 - Readings are chosen by context, using Kuromoji with the UniDic dictionary.
 - When the song has romaji lyrics, readings are checked against them. This catches song-specific readings such as 運命 sung as *sadame*, or 本気 as *maji*.
 - Artist names (singers, voice actors, composers, bands) are read from a built-in list. Names not on the list are looked up online and cached.
+- Full-width numbers are read by value, with the sound changes a following counter causes (１００回 *hyakkai*, ４月 *shigatsu*, ２０日 *hatsuka*).
 - Chinese lyrics and Chinese translations are left alone.
 
 ## Requirements

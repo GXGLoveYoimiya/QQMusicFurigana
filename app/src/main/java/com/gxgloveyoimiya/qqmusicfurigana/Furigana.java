@@ -207,7 +207,7 @@ public final class Furigana {
 
     /** japaneseSong：整首已判定为日文歌时，没有假名的纯汉字行也照样标。 */
     public static List<Ruby> annotate(String line, String romaji, boolean japaneseSong) {
-        if (line == null || line.isEmpty() || !Kana.hasKanji(line)) return Collections.emptyList();
+        if (line == null || line.isEmpty() || !Kana.hasRubyTarget(line)) return Collections.emptyList();
         if (isCredit(line)) return nameRubies(line, 0, line.length(), null); // 作词作曲行：只按艺人名单标人名
         if (!japaneseSong && !Kana.looksJapanese(line)) return Collections.emptyList();
         List<Ruby> rubies = new ArrayList<>();
@@ -220,6 +220,7 @@ public final class Furigana {
             if (reading == null || reading.equals("*") || reading.isEmpty()) continue;
             split(surface, Kana.toHiragana(reading), t.getPosition(), rubies);
         }
+        Numbers.annotate(line, rubies); // 全角数字（１００回、２０２３年、４月）
         // 跨几个词的固定读法（三日月、世界中…）：词典会拆开逐个读错，整体替换
         List<int[]> fixedSpans = applyPhrases(line, rubies);
         if (romaji != null && !rubies.isEmpty()) {
@@ -313,12 +314,15 @@ public final class Furigana {
             while (j + 1 < tokens.size() && allKanji(tokens.get(j + 1).getSurface())) j++;
             if (j > i) {
                 boolean single = false, numberCounter = true;
+                // 紧跟在全角数字后面（１００回目、１億年）：这段是量词/数词，不是不认识的词
+                int p0 = tokens.get(i).getPosition();
+                boolean afterDigit = p0 > 0 && Kana.isWideDigit(line.charAt(p0 - 1));
                 for (int k = i; k <= j; k++) {
                     Token t = tokens.get(k);
                     // 单字词且是词典里很少用的读法（词条代价高）或人名用字，才算“硬读”；東京+駅 这种常见拆法不算
                     if (t.getSurface().length() == 1 && ((cost(t) > 9000 && !"接尾辞".equals(t.getPartOfSpeechLevel1())) || "人名".equals(t.getPartOfSpeechLevel3()))) single = true;
-                    boolean num = "数詞".equals(t.getPartOfSpeechLevel2()) && "一二三四五六七八九十百千万何幾".indexOf(t.getSurface().charAt(0)) >= 0;
-                    boolean counter = k > i && (String.valueOf(t.getPartOfSpeechLevel3()).contains("助数詞") || "接尾辞".equals(t.getPartOfSpeechLevel1()));
+                    boolean num = "数詞".equals(t.getPartOfSpeechLevel2()) && "一二三四五六七八九十百千万億兆何幾".indexOf(t.getSurface().charAt(0)) >= 0;
+                    boolean counter = (k > i || afterDigit) && (String.valueOf(t.getPartOfSpeechLevel3()).contains("助数詞") || "接尾辞".equals(t.getPartOfSpeechLevel1()));
                     if (!(num || counter)) numberCounter = false;
                 }
                 // 整段都被拆成单个汉字（結+月、鏡+音）：词典显然不认识这个词
@@ -551,14 +555,18 @@ public final class Furigana {
 
     /** 罗马音校正得到的读音是否像样：每个汉字 1~2 拍（单个汉字最多 3 拍），不以 っ/ん/小字/长音 开头。 */
     static boolean plausibleReading(String kana, int start, int end, String line) {
-        int kanji = 0;
-        for (int i = start; i < end; i++) if (Kana.isKanji(line.charAt(i))) kanji++;
-        if (kanji == 0) return true;
+        int kanji = 0, digits = 0;
+        for (int i = start; i < end; i++) {
+            if (Kana.isKanji(line.charAt(i))) kanji++;
+            else if (Kana.isWideDigit(line.charAt(i))) digits++;
+        }
+        if (kanji == 0 && digits == 0) return true;
         if ("っんーゃゅょぁぃぅぇぉゎ".indexOf(kana.charAt(0)) >= 0) return false;
         if (kana.indexOf('を') >= 0) return false; // を 只做助词，不会出现在汉字的读音里（見→うをみ、放→をはな 都是错位）
         int morae = 0;
         for (int i = 0; i < kana.length(); i++) if ("ゃゅょぁぃぅぇぉゎ".indexOf(kana.charAt(i)) < 0) morae++;
-        return morae >= kanji && morae <= kanji * 2 + 1;
+        // 数字：一串数字至少 1 拍（１０００ せん），每位最多约 4 拍（７７７ ななひゃくななじゅうなな）
+        return morae >= kanji + (digits > 0 ? 1 : 0) && morae <= kanji * 2 + 1 + digits * 4;
     }
 
     private static void appendLiteral(StringBuilder re, String[] kanaAt, int from, int to, StringBuilder tmp) {

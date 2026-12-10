@@ -350,7 +350,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     for (String n : NameLookup.candidates(text.substring(c + 1))) if (!who.contains(n)) who.add(n);
                     nameLines.add(i);
                 }
-                if (!jp || !Kana.hasKanji(text)) { sentenceCache.put(text, Collections.emptyList()); continue; }
+                if (!jp || !Kana.hasRubyTarget(text)) { sentenceCache.put(text, Collections.emptyList()); continue; }
                 String r = null;
                 if (!roma.isEmpty()) {
                     if (byIndex && Math.abs((Long) roma.get(i)[1] - start) < 1500) r = (String) roma.get(i)[0];
@@ -495,7 +495,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         if (Boolean.FALSE.equals(songJapanese)) {
             for (String s : currentSentences) if (s.contains(line)) return Collections.emptyList();
         }
-        if (Kana.hasKanji(line) && Kana.looksJapanese(line)) {
+        if (Kana.hasRubyTarget(line) && Kana.looksJapanese(line)) {
             worker.execute(() -> {
                 try {
                     // 歌词刚加载时，整首注音还没做完，界面就已经在画了，这些行会先排队单独计算。
