@@ -162,6 +162,29 @@ public final class Furigana {
         return out;
     }
 
+    /**
+     * 署名行的注音：人名按艺人名单（含联网查到的）标。名单里没有、但和假名连着写的单个汉字（黒うさP 的 黒）
+     * 单独按词典读：这类名字是普通词拼成的，分词器整体切会切错（黒う → くろい）。全是汉字的名字不猜，等联网查。
+     */
+    static List<Ruby> creditRubies(String line) {
+        List<Ruby> out = nameRubies(line, 0, line.length(), null);
+        int c = Math.max(line.indexOf(':'), line.indexOf('：'));
+        for (int i = c + 1; i < line.length(); i++) {
+            if (!Kana.isKanji(line.charAt(i))) continue;
+            boolean prevK = i > 0 && Kana.isKanji(line.charAt(i - 1)), nextK = i + 1 < line.length() && Kana.isKanji(line.charAt(i + 1));
+            boolean nearKana = (i > 0 && Kana.isKana(line.charAt(i - 1))) || (i + 1 < line.length() && Kana.isKana(line.charAt(i + 1)));
+            if (prevK || nextK || !nearKana) continue;
+            boolean covered = false;
+            for (Ruby r : out) if (r.start <= i && r.end > i) covered = true;
+            if (covered) continue;
+            List<Token> ts = tokenizer().tokenize(String.valueOf(line.charAt(i)));
+            String rd = ts.size() == 1 ? reading(ts.get(0)) : null;
+            if (rd != null && !rd.isEmpty() && !rd.equals("*")) out.add(new Ruby(i, i + 1, Kana.toHiragana(rd)));
+        }
+        out.sort((x, y) -> Integer.compare(x.start, y.start));
+        return out;
+    }
+
     /** 用完释放词典（UniDic 约占 150MB），下次用时重新加载。 */
     public static synchronized void release() {
         tokenizer = null;
@@ -229,7 +252,7 @@ public final class Furigana {
     public static List<Ruby> annotate(String line, String romaji, boolean japaneseSong) {
         if (line == null || line.isEmpty() || !Kana.hasRubyTarget(line)) return Collections.emptyList();
         line = Kana.widenDigits(line); // 1人 → １人：逐字替换，注音位置不变
-        if (isCredit(line)) return nameRubies(line, 0, line.length(), null); // 作词作曲行：只按艺人名单标人名
+        if (isCredit(line)) return creditRubies(line); // 作词作曲行：只标人名
         if (!japaneseSong && !Kana.looksJapanese(line)) return Collections.emptyList();
         List<Ruby> rubies = new ArrayList<>();
         List<Token> tokens = tokenizer().tokenize(line);
@@ -238,7 +261,12 @@ public final class Furigana {
             String surface = t.getSurface();
             if (!Kana.hasKanji(surface)) continue;
             String reading = OVERRIDE.containsKey(surface) ? OVERRIDE.get(surface) : contextReading(tokens, ti, reading(t));
-            if (reading == null || reading.equals("*") || reading.isEmpty()) continue;
+            if (reading == null || reading.equals("*") || reading.isEmpty()) {
+                // 词典里没有读音的字（随 に → まにまに）：有罗马音时先占个空位，让罗马音对齐时把读音补出来；
+                // 对不上就在下面去掉，照旧不标
+                if (romaji != null && allKanji(surface)) rubies.add(new Ruby(t.getPosition(), t.getPosition() + surface.length(), ""));
+                continue;
+            }
             split(surface, Kana.toHiragana(reading), t.getPosition(), rubies);
         }
         Numbers.annotate(line, rubies); // 数字（１００回、２０２３年、４月；半角已换成全角）
@@ -247,10 +275,14 @@ public final class Furigana {
         if (romaji != null && !rubies.isEmpty()) {
             try {
                 List<Ruby> fixed = correct(line, rubies, tokens, romaji);
-                if (fixed != null) return byWord(fixed, tokens, line); // 整行和罗马音对上：每段读音都经过罗马音确认
+                if (fixed != null) {
+                    fixed.removeIf(r -> r.reading.isEmpty());
+                    return byWord(fixed, tokens, line); // 整行和罗马音对上：每段读音都经过罗马音确认
+                }
             } catch (Throwable ignored) {
             }
         }
+        rubies.removeIf(r -> r.reading.isEmpty()); // 罗马音没补上的空位
         // 没有罗马音可核对时，分词“拼凑”出来的读音不可信（多是词典里没有的人名/生僻词），宁可不标：
         // 但若这段正好是艺人名单里的名字，就按名单里的实际读音标。
         List<int[]> bad = unreliableRuns(line, tokens);
@@ -581,7 +613,9 @@ public final class Furigana {
             // 优先按分词读音匹配，对不上才放开；避免两个汉字词之间只有空格时切错位置
             StringBuilder pred = new StringBuilder();
             for (int i = g[0]; i < g[1]; i++) pred.append(rubies.get(i).reading);
-            re.append("(").append(Kana.romajiPattern(pred.toString())).append("|[a-z]+?)");
+            // 词典没读音的空位（随）：没有预测可依，尽量多吃（最短匹配会只吃 ma，把剩下的推给后面的词，整行对不上）
+            if (pred.length() == 0) re.append("([a-z]+)");
+            else re.append("(").append(Kana.romajiPattern(pred.toString())).append("|[a-z]+?)");
             pos = ge;
         }
         appendLiteral(re, kanaAt, pos, line.length(), kanaRun);
