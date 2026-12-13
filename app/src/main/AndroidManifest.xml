@@ -1,13 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 设置页里“立即检查更新”要联网 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- 设置页要显示 QQ音乐 的版本号 -->
+    <queries>
+        <package android:name="com.tencent.qqmusic" />
+    </queries>
+
     <application
         android:label="QQ Music Furigana"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
+        android:localeConfig="@xml/locales_config"
         android:hasCode="true">
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription" android:value="@string/xposed_description" />
         <meta-data android:name="xposedminversion" android:value="93" />
         <meta-data android:name="xposedscope" android:resource="@array/scope" />
+        <!-- 设置存在模块自己的 SharedPreferences 里，QQ音乐进程用 XSharedPreferences 读 -->
+        <meta-data android:name="xposedsharedprefs" android:value="true" />
+
+        <!-- 设置页：桌面图标或 LSPosed 模块列表里点本模块都能打开 -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:label="QQ Music Furigana"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

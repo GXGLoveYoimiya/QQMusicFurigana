@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 android {
@@ -10,8 +11,8 @@ android {
         applicationId 'com.gxgloveyoimiya.qqmusicfurigana'
         minSdk 31
         targetSdk 37
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '1.3'
     }
 
     def ksPath = System.getenv('SIGN_PROPS') ?: findProperty('signProps') ?: "${rootDir}/../../_toolchain/GXGLoveYoimiya.keystore.properties"
@@ -35,8 +36,13 @@ android {
         release {
             signingConfig signing
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+    }
+    buildFeatures {
+        buildConfig true // 检查更新时要和 GitHub 上的版本比较
+        compose true     // 设置页
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -52,6 +58,14 @@ dependencies {
     compileOnly project(':xposed-stub')
     // Kuromoji 分词 + UniDic 词典（Maven Central）
     implementation 'com.atilika.kuromoji:kuromoji-unidic:0.9.0'
+    // 设置页（和其他模块一样用 Compose + Material 3；R8 会删掉用不到的部分）
+    implementation platform('androidx.compose:compose-bom:2026.09.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'androidx.activity:activity-compose:1.12.4'
+    implementation 'androidx.core:core-ktx:1.19.0'
 }
 
 tasks.register('copyReleaseApk') {

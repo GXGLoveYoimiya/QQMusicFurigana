@@ -1,4 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="xposed_description">Adds furigana to Japanese lyrics in QQ Music (context-aware word segmentation; readings are corrected against the romaji lyrics when available)</string>
+    <string name="settings_active">Module is active</string>
+    <string name="settings_active_summary">Enabled in LSPosed. Japanese lyrics in QQ Music get furigana.</string>
+    <string name="settings_inactive">Module is not active</string>
+    <string name="settings_inactive_summary">Enable it in LSPosed (scope: QQ Music), then restart QQ Music.</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_section_qqmusic">QQ Music</string>
+    <string name="settings_qqmusic_installed">Installed: %1$s</string>
+    <string name="settings_qqmusic_missing">QQ Music is not installed</string>
+    <string name="settings_qqmusic_tested">Tested with %1$s</string>
+    <string name="settings_qqmusic_mismatch">Different from the tested version; some features may not work.</string>
+    <string name="settings_restart">Restart QQ Music</string>
+    <string name="settings_restart_summary">Settings take effect after QQ Music restarts. Requires root.</string>
+    <string name="settings_restart_done">QQ Music restarted</string>
+    <string name="settings_restart_failed">Couldn’t restart QQ Music (root access is required)</string>
+    <string name="settings_section_update">Updates</string>
+    <string name="settings_check_update">Check for updates when QQ Music starts</string>
+    <string name="settings_check_update_summary">Looks up the latest release on GitHub and shows a dialog in QQ Music when a newer version is available.</string>
+    <string name="settings_check_now">Check for updates now</string>
+    <string name="settings_checking">Checking…</string>
+    <string name="settings_up_to_date">You’re on the latest version (%1$s)</string>
+    <string name="settings_new_version">Version %1$s is available</string>
+    <string name="settings_tap_to_download">You have %1$s. Tap to see what’s new.</string>
+    <string name="settings_check_failed">Couldn’t check for updates. Check your network connection.</string>
+    <string name="settings_section_about">About</string>
+    <string name="update_title">QQ Music Furigana %1$s is available</string>
+    <string name="update_text">You have %1$s.</string>
+    <string name="settings_project">Project page</string>
+    <string name="settings_issues">Report a problem</string>
+    <string name="settings_author">Author</string>
+    <string name="settings_blog">Blog</string>
+    <string name="lang_dialog_title">Language</string>
+    <string name="lang_system">Follow system</string>
+    <string name="common_ok">OK</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="update_download">Download</string>
+    <string name="update_later">Later</string>
 </resources>

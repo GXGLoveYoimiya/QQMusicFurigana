@@ -200,14 +200,24 @@ public final class Furigana {
         return b.toString();
     }
 
-    /** 开头的作词/作曲等信息行（“词：xxx”“作曲 : xxx”）：冒号在前 8 个字内且冒号前没有假名。 */
+    /**
+     * 作词/作曲等署名行（“词：xxx”“作曲 : xxx”“制作人 Producer：xxx”“出品 Produced by：xxx”）：
+     * 冒号前是一小段没有假名的标签（中文职务后面常跟英文，所以放宽到 24 个字），且不全是数字（12:30 是时间）。
+     */
     static boolean isCredit(String line) {
         int i = -1;
-        for (int k = 0; k < Math.min(line.length(), 9); k++) {
+        for (int k = 0; k < Math.min(line.length(), 25); k++) {
             char c = line.charAt(k);
             if (c == ':' || c == '：') { i = k; break; }
         }
-        return i > 0 && !Kana.looksJapanese(line.substring(0, i));
+        if (i <= 0 || Kana.looksJapanese(line.substring(0, i))) return false;
+        boolean label = false;
+        for (int k = 0; k < i; k++) {
+            char c = line.charAt(k);
+            if ("、。，！？!?「」『』".indexOf(c) >= 0) return false; // 标签里不会有句读，有的是句子
+            if (!Character.isDigit(c) && !Character.isWhitespace(c)) label = true;
+        }
+        return label;
     }
 
     /** 给一行歌词标注；romaji 为同一行的罗马音（没有则传 null）。不是日文时返回空列表。 */
@@ -218,6 +228,7 @@ public final class Furigana {
     /** japaneseSong：整首已判定为日文歌时，没有假名的纯汉字行也照样标。 */
     public static List<Ruby> annotate(String line, String romaji, boolean japaneseSong) {
         if (line == null || line.isEmpty() || !Kana.hasRubyTarget(line)) return Collections.emptyList();
+        line = Kana.widenDigits(line); // 1人 → １人：逐字替换，注音位置不变
         if (isCredit(line)) return nameRubies(line, 0, line.length(), null); // 作词作曲行：只按艺人名单标人名
         if (!japaneseSong && !Kana.looksJapanese(line)) return Collections.emptyList();
         List<Ruby> rubies = new ArrayList<>();
@@ -230,7 +241,7 @@ public final class Furigana {
             if (reading == null || reading.equals("*") || reading.isEmpty()) continue;
             split(surface, Kana.toHiragana(reading), t.getPosition(), rubies);
         }
-        Numbers.annotate(line, rubies); // 全角数字（１００回、２０２３年、４月）
+        Numbers.annotate(line, rubies); // 数字（１００回、２０２３年、４月；半角已换成全角）
         // 跨几个词的固定读法（三日月、世界中…）：词典会拆开逐个读错，整体替换
         List<int[]> fixedSpans = applyPhrases(line, rubies);
         if (romaji != null && !rubies.isEmpty()) {

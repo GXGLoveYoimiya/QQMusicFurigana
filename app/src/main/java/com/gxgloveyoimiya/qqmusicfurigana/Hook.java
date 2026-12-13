@@ -80,6 +80,17 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable ignored) {
         }
         hookLoad(cl);
+        // QQ音乐启动（Application 创建完）后检查模块更新；设置里关掉了就什么都不做
+        try {
+            XposedHelpers.findAndHookMethod(android.app.Instrumentation.class, "callApplicationOnCreate", android.app.Application.class, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    UpdateCheck.start((android.app.Application) p.args[0]);
+                }
+            });
+        } catch (Throwable e) {
+            Log.w(TAG, "挂钩应用启动失败: " + e);
+        }
         hookLineDraw(cl, "com.lyricengine.base.v", "a");
         hookLineDraw(cl, "com.lyricengine.ui.base.f", "mText");
         for (String v : new String[]{"com.lyricengine.ui.LineFeedAnimationLyricView$InnerLyricView",
@@ -385,8 +396,9 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                         continue;
                     }
                 }
-                // 没有假名的纯汉字行：含简体专用字的当作中文跳过
-                if (!Kana.looksJapanese(text) && Kana.hasChineseOnly(text)) { sentenceCache.put(text, Collections.emptyList()); continue; }
+                // 没有假名的纯汉字行：含简体专用字的当作中文跳过。
+                // 署名行除外：职务名常是简体（“词：内澤崇仁”），只标冒号后面名单里的日文人名，不受影响
+                if (!Furigana.isCredit(text) && !Kana.looksJapanese(text) && Kana.hasChineseOnly(text)) { sentenceCache.put(text, Collections.emptyList()); continue; }
                 lineRoma.put(text, r == null ? "" : r);
                 List<Furigana.Ruby> rb = Furigana.annotate(text, r, true);
                 if (r != null) {

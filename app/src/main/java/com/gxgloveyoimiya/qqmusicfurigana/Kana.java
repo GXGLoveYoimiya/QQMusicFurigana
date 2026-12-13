@@ -20,10 +20,42 @@ public final class Kana {
     /** 全角数字（０～９）：和汉字一样要标读音。 */
     public static boolean isWideDigit(char c) { return c >= '０' && c <= '９'; }
 
-    /** 有要标注音的字（汉字或全角数字）。 */
+    /** 有要标注音的字（汉字、全角数字，或按日文读的半角数字，见 widenDigits）。 */
     public static boolean hasRubyTarget(CharSequence s) {
-        for (int i = 0; i < s.length(); i++) if (isKanji(s.charAt(i)) || isWideDigit(s.charAt(i))) return true;
+        boolean ascii = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (isKanji(c) || isWideDigit(c)) return true;
+            if (isAsciiDigit(c)) ascii = true;
+        }
+        if (!ascii) return false; // 每帧都会调用，没有半角数字就不用再换一遍
+        String w = widenDigits(s.toString());
+        for (int i = 0; i < w.length(); i++) if (isWideDigit(w.charAt(i))) return true;
         return false;
+    }
+
+    private static boolean isAsciiDigit(char c) { return c >= '0' && c <= '9'; }
+    private static boolean isAsciiLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+    /**
+     * 把日文里的半角数字换成全角（逐字替换，长度不变，注音位置照用）：歌词里 1人、3回目 这类写法很常见，
+     * 词典会把半角数字单独切开，后面的量词就读错（1人 → 人 にん）。
+     * 挨着英文字母的（mp3、B2B、Love2U）和时间（12:30）不是按日文读的，保持原样。
+     */
+    public static String widenDigits(String s) {
+        char[] out = null;
+        int n = s.length();
+        for (int i = 0; i < n; ) {
+            if (!isAsciiDigit(s.charAt(i))) { i++; continue; }
+            int a = i;
+            while (i < n && (isAsciiDigit(s.charAt(i))
+                    || ((s.charAt(i) == ',' || s.charAt(i) == '.') && i + 1 < n && isAsciiDigit(s.charAt(i + 1))))) i++;
+            char before = a > 0 ? s.charAt(a - 1) : ' ', after = i < n ? s.charAt(i) : ' ';
+            if (isAsciiLetter(before) || isAsciiLetter(after) || before == ':' || after == ':') continue;
+            if (out == null) out = s.toCharArray();
+            for (int k = a; k < i; k++) if (isAsciiDigit(out[k])) out[k] = (char) (out[k] - '0' + '０');
+        }
+        return out == null ? s : new String(out);
     }
 
     public static boolean hasKanji(CharSequence s) {

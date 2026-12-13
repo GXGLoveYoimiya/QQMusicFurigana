@@ -12,8 +12,9 @@ An LSPosed module that adds furigana (reading aids) above the kanji in Japanese 
 - Readings are chosen by context, using Kuromoji with the UniDic dictionary.
 - When the song has romaji lyrics, readings are checked against them. This catches song-specific readings such as 運命 sung as *sadame*, or 本気 as *maji*.
 - Artist names (singers, voice actors, composers, bands) are read from a built-in list. Names not on the list are looked up online and cached.
-- Full-width numbers are read by value, with the sound changes a following counter causes (１００回 *hyakkai*, ４月 *shigatsu*, ２０日 *hatsuka*).
-- Chinese lyrics and Chinese translations are left alone.
+- Numbers are read by value, with the sound changes a following counter causes (１００回 *hyakkai*, ４月 *shigatsu*, 1人 *hitori*).
+- Chinese lyrics, Chinese translations and Chinese credit lines are left alone.
+- Checks for updates when QQ Music starts and shows a dialog when a new version is out (can be turned off in settings).
 
 ## Requirements
 
@@ -27,11 +28,13 @@ An LSPosed module that adds furigana (reading aids) above the kanji in Japanese 
 2. Enable the module in LSPosed. The scope is QQ Music (`com.tencent.qqmusic`) and is set automatically.
 3. Force-stop QQ Music and open it again.
 
-The module has no settings screen.
+The settings screen opens from the home-screen icon or from the module list in LSPosed. It lets you turn update checks on or off, restart QQ Music, and change the display language.
 
 ## Network access
 
 Lookups run inside QQ Music only for names and words that are not in the built-in dictionaries. The name or word (nothing else) is sent to Moegirlpedia, Kotobank, Japanese Wikipedia and Niconico Pedia. Results are cached in QQ Music's private data folder (`qqmusicfurigana_names.tsv`).
+
+The update check calls GitHub's public API (`api.github.com`) to get the latest version number. Nothing else is sent. You can turn it off in settings.
 
 ## Limitations
 

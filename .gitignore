@@ -2,6 +2,7 @@
 build/
 **/build/
 .gradle/
+.kotlin/
 local.properties
 .idea/
 *.apk

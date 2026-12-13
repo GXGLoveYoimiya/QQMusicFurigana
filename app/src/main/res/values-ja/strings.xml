@@ -1,4 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="xposed_description">QQ音楽の日本語歌詞に自動でふりがなを付けます（文脈に応じて単語を分割し、ローマ字歌詞があればそれに合わせて読みを補正します）</string>
+    <string name="settings_active">モジュールは有効です</string>
+    <string name="settings_active_summary">LSPosed で有効になっています。QQ音楽の日本語歌詞にふりがなが付きます。</string>
+    <string name="settings_inactive">モジュールが無効です</string>
+    <string name="settings_inactive_summary">LSPosed で本モジュールを有効にし（スコープは QQ音楽）、QQ音楽を再起動してください。</string>
+    <string name="settings_version">バージョン %1$s</string>
+    <string name="settings_section_qqmusic">QQ音楽</string>
+    <string name="settings_qqmusic_installed">インストール済み：%1$s</string>
+    <string name="settings_qqmusic_missing">QQ音楽がインストールされていません</string>
+    <string name="settings_qqmusic_tested">動作確認済み：%1$s</string>
+    <string name="settings_qqmusic_mismatch">動作確認済みのバージョンと異なるため、一部の機能が動かない可能性があります。</string>
+    <string name="settings_restart">QQ音楽を再起動</string>
+    <string name="settings_restart_summary">設定は QQ音楽の再起動後に反映されます（root 権限が必要です）。</string>
+    <string name="settings_restart_done">QQ音楽を再起動しました</string>
+    <string name="settings_restart_failed">QQ音楽を再起動できませんでした（root 権限が必要です）</string>
+    <string name="settings_section_update">アップデート</string>
+    <string name="settings_check_update">QQ音楽の起動時にアップデートを確認</string>
+    <string name="settings_check_update_summary">GitHub で最新版を確認し、新しいバージョンがあれば QQ音楽 上でお知らせします。</string>
+    <string name="settings_check_now">今すぐアップデートを確認</string>
+    <string name="settings_checking">確認しています…</string>
+    <string name="settings_up_to_date">最新バージョンです（%1$s）</string>
+    <string name="settings_new_version">バージョン %1$s が公開されています</string>
+    <string name="settings_tap_to_download">現在は %1$s です。タップして更新内容を表示します。</string>
+    <string name="settings_check_failed">確認できませんでした。ネットワーク接続を確認してください。</string>
+    <string name="settings_section_about">このアプリについて</string>
+    <string name="update_title">QQ Music Furigana %1$s が公開されています</string>
+    <string name="update_text">現在のバージョンは %1$s です。</string>
+    <string name="settings_project">プロジェクトページ</string>
+    <string name="settings_issues">不具合の報告</string>
+    <string name="settings_author">作者のページ</string>
+    <string name="settings_blog">ブログ</string>
+    <string name="lang_dialog_title">言語</string>
+    <string name="lang_system">システムに従う</string>
+    <string name="common_ok">OK</string>
+    <string name="common_cancel">キャンセル</string>
+    <string name="update_download">ダウンロード</string>
+    <string name="update_later">後で</string>
 </resources>
