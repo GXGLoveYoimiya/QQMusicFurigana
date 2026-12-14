@@ -63,7 +63,13 @@ final class ChorusMark {
         iv.setAlpha(1f);
         try {
             Object bar = XposedHelpers.getObjectField(delegate, "q");
-            if (bar instanceof android.widget.ProgressBar) iv.post(() -> align(iv, (android.widget.ProgressBar) bar, 0));
+            if (bar instanceof android.widget.ProgressBar) {
+                android.widget.ProgressBar pb = (android.widget.ProgressBar) bar;
+                // 切歌重新配色时 QQ音乐 会把原图换回来：当场换成短条，不等下一帧，
+                // 否则原图会显示一帧，和短条差 1～2 像素，看起来上下跳一下。还没排版时才等下一帧
+                if (iv.getHeight() > 0 && pb.getHeight() > 0) align(iv, pb, 0);
+                else iv.post(() -> align(iv, pb, 0));
+            }
         } catch (Throwable t) { Log.w(Hook.TAG, "副歌标记对齐失败: " + t); }
     }
 
