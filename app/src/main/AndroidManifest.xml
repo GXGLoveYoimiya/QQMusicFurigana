@@ -30,6 +30,7 @@
             android:name=".SettingsActivity"
             android:exported="true"
             android:configChanges="locale|layoutDirection"
+            android:windowSoftInputMode="adjustResize"
             android:label="Re:QQ Music"
             android:theme="@style/Theme.Material3.DayNight.NoActionBar">
             <intent-filter>
