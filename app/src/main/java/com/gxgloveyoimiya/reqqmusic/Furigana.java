@@ -1,4 +1,4 @@
-package com.gxgloveyoimiya.qqmusicfurigana;
+package com.gxgloveyoimiya.reqqmusic;
 
 import com.atilika.kuromoji.unidic.Token;
 import com.atilika.kuromoji.unidic.Tokenizer;
@@ -81,7 +81,7 @@ public final class Furigana {
     static final java.util.Map<String, String> OVERRIDE = new java.util.HashMap<>();
 
     static {
-        try (InputStream in = open("com/gxgloveyoimiya/qqmusicfurigana/override.txt")) {
+        try (InputStream in = open("com/gxgloveyoimiya/reqqmusic/override.txt")) {
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
             for (String l; (l = r.readLine()) != null; ) {
                 int eq = l.indexOf('=');
@@ -102,7 +102,7 @@ public final class Furigana {
             if (names != null) return names;
             m = new java.util.concurrent.ConcurrentHashMap<>();
             int max = 0;
-            try (InputStream in = open("com/gxgloveyoimiya/qqmusicfurigana/names.txt")) {
+            try (InputStream in = open("com/gxgloveyoimiya/reqqmusic/names.txt")) {
                 java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
                 for (String l; (l = r.readLine()) != null; ) {
                     int t = l.indexOf('\t');
@@ -212,14 +212,18 @@ public final class Furigana {
         pron = z.toString();
         if (pron.indexOf('ー') < 0) return pron;
         StringBuilder b = new StringBuilder(pron);
-        for (int i = 0; i < b.length(); i++)
-            if (b.charAt(i) == 'ー' && i < lemma.length() && lemma.charAt(i) != 'ー') b.setCharAt(i, lemma.charAt(i));
-        // 活用词尾（遠ざけよう → トーザケヨー）：从末尾对齐，词面上是假名的位置直接用词面的假名
+        // 先看词面：活用词尾/送假名（響い → ヒビー、言い → イー、遠ざけよう → トーザケヨー）从末尾对齐，
+        // 词面上是假名的位置直接用词面的假名。必须在套词元读音之前，否则会被原形的假名顶掉（響い 成了 ヒビク）
         String sf = t.getSurface();
+        int tail = b.length();
         for (int i = sf.length() - 1, j = b.length() - 1; i >= 0 && j >= 0 && Kana.isKana(sf.charAt(i)); i--, j--) {
             char k = Kana.toKatakana(sf.charAt(i));
             if (b.charAt(j) == 'ー' && k != 'ー') b.setCharAt(j, k);
+            tail = j;
         }
+        // 剩下的长音符在汉字读音里（遠 トー → トオ、映 エー → エイ）：按词元读音对应位置还原
+        for (int i = 0; i < tail; i++)
+            if (b.charAt(i) == 'ー' && i < lemma.length() && lemma.charAt(i) != 'ー') b.setCharAt(i, lemma.charAt(i));
         return b.toString();
     }
 
@@ -256,6 +260,7 @@ public final class Furigana {
         if (!japaneseSong && !Kana.looksJapanese(line)) return Collections.emptyList();
         List<Ruby> rubies = new ArrayList<>();
         List<Token> tokens = tokenizer().tokenize(line);
+        boolean handakuNext = false;
         for (int ti = 0; ti < tokens.size(); ti++) {
             Token t = tokens.get(ti);
             String surface = t.getSurface();
@@ -266,6 +271,14 @@ public final class Furigana {
                 // 对不上就在下面去掉，照旧不标
                 if (romaji != null && allKanji(surface)) rubies.add(new Ruby(t.getPosition(), t.getPosition() + surface.length(), ""));
                 continue;
+            }
+            if (handakuNext) { reading = handaku(reading); handakuNext = false; }
+            String so = sokuon(tokens, ti, reading);
+            if (!so.equals(reading)) {
+                // 促音后面的 は行 变半浊音：一歩 いっぽ、六本 ろっぽん、八百 はっぴゃく
+                String nr = reading(tokens.get(ti + 1));
+                handakuNext = nr != null && !nr.isEmpty() && "ハヒフヘホ".indexOf(nr.charAt(0)) >= 0;
+                reading = so;
             }
             split(surface, Kana.toHiragana(reading), t.getPosition(), rubies);
         }
@@ -431,6 +444,38 @@ public final class Furigana {
         return reading;
     }
 
+    /**
+     * 数字的促音化：一 イチ、六 ロク、八 ハチ、百 ヒャク 后面紧跟 カ/サ/タ/は 行开头的量词或名词时，
+     * 最后一拍变成 ッ（第六感 ダイロッカン、六回 ロッカイ、八歳 ハッサイ、百回 ヒャッカイ、一歩 イッポ）。
+     * 只对这四个数字做：别的字会不会促音化是逐词不同的（億回 オクカイ、角形 カクケイ），这类交给词典整词收录。
+     * 是否会促音化以 UniDic 第 16 项（ク促/チ促）为准，所以 一人 ひとり 这类和语读法不受影响。
+     */
+    static String sokuon(List<Token> tokens, int i, String reading) {
+        if (reading == null || reading.length() < 2 || i + 1 >= tokens.size()) return reading;
+        Token t = tokens.get(i), n = tokens.get(i + 1);
+        if (!"数詞".equals(t.getPartOfSpeechLevel2()) || "一六八百".indexOf(t.getSurface()) < 0 || t.getSurface().length() != 1) return reading;
+        String[] f = t.getAllFeaturesArray();
+        if (f.length < 16 || f[15] == null || !f[15].endsWith("促")) return reading;
+        char last = reading.charAt(reading.length() - 1);
+        if (f[15].charAt(0) != last) return reading;
+        if (n.getPosition() != t.getPosition() + t.getSurface().length() || !allKanji(n.getSurface())) return reading;
+        String p1 = n.getPartOfSpeechLevel1();
+        if (!("名詞".equals(p1) || "接尾辞".equals(p1))) return reading;
+        // 后面是数字（六百、八千）：六百 ろっぴゃく、八百 はっぴゃく 会促音化，八千 はっせん 也会；万/億 不会
+        if ("数詞".equals(n.getPartOfSpeechLevel2()) && "百千".indexOf(n.getSurface().charAt(0)) < 0) return reading;
+        String nr = reading(n);
+        if (nr == null || nr.isEmpty() || "カキクケコサシスセソタチツテトハヒフヘホパピプペポ".indexOf(nr.charAt(0)) < 0) return reading;
+        // 八 只在 カ/サ/タ/は 行前促音化；一 六 百 同
+        return reading.substring(0, reading.length() - 1) + "ッ";
+    }
+
+    /** は行 → ぱ行（促音后） */
+    static String handaku(String reading) {
+        if (reading == null || reading.isEmpty()) return reading;
+        int k = "ハヒフヘホ".indexOf(reading.charAt(0));
+        return k < 0 ? reading : "パピプペポ".charAt(k) + reading.substring(1);
+    }
+
     /** 把 override.txt 里多字的固定读法套到整行上；返回被套用的范围。 */
     static List<int[]> applyPhrases(String line, List<Ruby> rubies) {
         List<int[]> spans = new ArrayList<>();
@@ -480,7 +525,11 @@ public final class Furigana {
                 }
                 // 整段都被拆成单个汉字（結+月、鏡+音）：词典显然不认识这个词
                 boolean allSingle = true;
-                for (int k = i; k <= j; k++) if (tokens.get(k).getSurface().length() != 1 || "接尾辞".equals(tokens.get(k).getPartOfSpeechLevel1())) allSingle = false;
+                for (int k = i; k <= j; k++) {
+                    String p1 = tokens.get(k).getPartOfSpeechLevel1();
+                    // 接头辞（第、各、全、再…）、接尾辞是规则的组合部件，有它们说明是 第＋六＋感 这种可推读音的组合
+                    if (tokens.get(k).getSurface().length() != 1 || "接尾辞".equals(p1) || "接頭辞".equals(p1)) allSingle = false;
+                }
                 if ((single || allSingle) && !numberCounter) {
                     Token a = tokens.get(i), b = tokens.get(j);
                     out.add(new int[]{a.getPosition(), b.getPosition() + b.getSurface().length()});

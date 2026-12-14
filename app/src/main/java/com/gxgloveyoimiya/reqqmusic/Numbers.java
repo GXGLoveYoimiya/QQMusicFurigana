@@ -1,4 +1,4 @@
-package com.gxgloveyoimiya.qqmusicfurigana;
+package com.gxgloveyoimiya.reqqmusic;
 
 import java.util.HashMap;
 import java.util.List;

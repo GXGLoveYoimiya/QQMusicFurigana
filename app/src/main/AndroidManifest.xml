@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- 设置页里“立即检查更新”要联网 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -8,8 +9,11 @@
         <package android:name="com.tencent.qqmusic" />
     </queries>
 
+    <!-- 模糊库标的是 Android 13+；Android 12 上不启用模糊（见 SettingsActivity） -->
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
+
     <application
-        android:label="QQ Music Furigana"
+        android:label="Re:QQ Music"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:localeConfig="@xml/locales_config"
@@ -25,7 +29,8 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
-            android:label="QQ Music Furigana"
+            android:configChanges="locale|layoutDirection"
+            android:label="Re:QQ Music"
             android:theme="@style/Theme.Material3.DayNight.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -1,4 +1,4 @@
-package com.gxgloveyoimiya.qqmusicfurigana;
+package com.gxgloveyoimiya.reqqmusic;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -31,7 +31,7 @@ final class UpdateCheck {
     private UpdateCheck() {}
 
     private static final String TAG = Hook.TAG;
-    private static final String API = "https://api.github.com/repos/GXGLoveYoimiya/QQMusicFurigana/releases/latest";
+    private static final String API = "https://api.github.com/repos/GXGLoveYoimiya/ReQQMusic/releases/latest";
     private static volatile boolean started;
     /** 查到、还没让用户看到的新版本 {版本号, 下载页}；用户点过按钮后清空。 */
     private static volatile String[] pending;
@@ -39,6 +39,8 @@ final class UpdateCheck {
     private static WeakReference<Activity> resumed = new WeakReference<>(null);
     private static AlertDialog showing;
     private static Activity showingOn;
+
+    static Activity current() { return resumed.get(); }
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     static void start(Application app) {
@@ -79,7 +81,7 @@ final class UpdateCheck {
             } catch (Throwable e) {
                 Log.w(TAG, "检查更新失败: " + e);
             }
-        }, "QQMusicFurigana-update");
+        }, "ReQQMusic-update");
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY);
         t.start();
@@ -96,7 +98,7 @@ final class UpdateCheck {
         main.postDelayed(UpdateCheck::tryShow, 1500);
     }
 
-    static final String RELEASES = "https://github.com/GXGLoveYoimiya/QQMusicFurigana/releases/latest";
+    static final String RELEASES = "https://github.com/GXGLoveYoimiya/ReQQMusic/releases/latest";
 
     /** 查 GitHub 上最新 Release：返回 {版本号（不带 v）, 下载页地址}。设置页的“立即检查”也用它。 */
     static String[] fetchLatest() throws Exception {
@@ -104,7 +106,7 @@ final class UpdateCheck {
         c.setConnectTimeout(8000);
         c.setReadTimeout(8000);
         c.setRequestProperty("Accept", "application/vnd.github+json");
-        c.setRequestProperty("User-Agent", "QQMusicFurigana-UpdateCheck");
+        c.setRequestProperty("User-Agent", "ReQQMusic-UpdateCheck");
         String body;
         try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buf = new byte[8192];
@@ -164,7 +166,7 @@ final class UpdateCheck {
     }
 
     /** 弹窗文字取自模块自己的词条（跟随系统语言）；模块资源从模块 APK 读，不依赖 QQ音乐 能否看到模块的包。 */
-    private static Resources moduleResources(Activity a) throws Exception {
+    static Resources moduleResources(android.content.Context a) throws Exception {
         String path = Furigana.modulePath;
         PackageInfo pi = a.getPackageManager().getPackageArchiveInfo(path, 0);
         ApplicationInfo ai = pi.applicationInfo;

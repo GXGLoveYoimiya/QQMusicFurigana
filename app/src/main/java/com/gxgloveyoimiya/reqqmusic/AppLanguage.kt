@@ -1,4 +1,4 @@
-package com.gxgloveyoimiya.qqmusicfurigana
+package com.gxgloveyoimiya.reqqmusic
 
 import android.app.Activity
 import android.app.LocaleManager

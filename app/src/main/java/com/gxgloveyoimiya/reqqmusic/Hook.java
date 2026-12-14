@@ -1,4 +1,4 @@
-package com.gxgloveyoimiya.qqmusicfurigana;
+package com.gxgloveyoimiya.reqqmusic;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -33,14 +33,14 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         Furigana.modulePath = sp.modulePath;
     }
 
-    static final String TAG = "QQMusicFurigana";
+    static final String TAG = "ReQQMusic";
     static final boolean DEBUG = false;
 
     /** 注音字号相对正文的比例。 */
     static final float RUBY_SCALE = 0.5f;
 
     private static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "QQMusicFurigana");
+        Thread t = new Thread(r, "ReQQMusic");
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
     });
@@ -75,11 +75,35 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         if (!"com.tencent.qqmusic".equals(lp.packageName) || !lp.packageName.equals(lp.processName)) return;
         ClassLoader cl = lp.classLoader;
-        try { // 调试用：setprop debug.qqmusicfurigana.off 1 时整个模块不生效，用来对比原版表现
-            if ("1".equals(Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.qqmusicfurigana.off"))) return;
+        try { // 调试用：setprop debug.reqqmusic.off 1 时整个模块不生效，用来对比原版表现
+            if ("1".equals(Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.reqqmusic.off"))) return;
         } catch (Throwable ignored) {
         }
-        hookLoad(cl);
+        // 各功能开关（模块设置页里改，重启 QQ音乐 后生效）
+        boolean furigana = true, guard = false, manual = false, all = false, chorus = false, chorusCustom = false, tagFix = false, moduleMatch = false;
+        int chorusColor = 0xFF31C27C;
+        try {
+            de.robv.android.xposed.XSharedPreferences sp = new de.robv.android.xposed.XSharedPreferences(BuildConfig.APPLICATION_ID, SettingsActivity.PREFS);
+            furigana = sp.getBoolean(SettingsActivity.KEY_FURIGANA, true);
+            guard = sp.getBoolean(SettingsActivity.KEY_MATCH_GUARD, false);
+            manual = sp.getBoolean(SettingsActivity.KEY_MATCH_MANUAL, false);
+            all = sp.getBoolean(SettingsActivity.KEY_MATCH_ALL, false);
+            tagFix = sp.getBoolean(SettingsActivity.KEY_TAG_FIX, false);
+            moduleMatch = sp.getBoolean(SettingsActivity.KEY_MATCH_MODULE, false);
+            AiJudge.on = sp.getBoolean(SettingsActivity.KEY_AI_MATCH, false);
+            AiJudge.url = sp.getString(SettingsActivity.KEY_AI_URL, SettingsActivity.DEFAULT_AI_URL);
+            AiJudge.key = sp.getString(SettingsActivity.KEY_AI_KEY, "");
+            AiJudge.model = sp.getString(SettingsActivity.KEY_AI_MODEL, "");
+            chorus = sp.getBoolean(SettingsActivity.KEY_CHORUS_MARK, false);
+            chorusCustom = sp.getBoolean(SettingsActivity.KEY_CHORUS_CUSTOM, false);
+            chorusColor = sp.getInt(SettingsActivity.KEY_CHORUS_COLOR, chorusColor);
+        } catch (Throwable e) {
+            Log.w(TAG, "读取设置失败: " + e);
+        }
+        Match.init(cl, guard, manual, all);
+        if (moduleMatch) try { AutoMatch.init(cl); } catch (Throwable t) { Log.w(TAG, "模块匹配: " + t); }
+        if (tagFix) try { TagFix.init(cl); } catch (Throwable t) { Log.w(TAG, "标签修正: " + t); }
+        if (chorus) try { ChorusMark.init(cl, chorusCustom, chorusColor); } catch (Throwable t) { Log.w(TAG, "副歌标记: " + t); }
         // QQ音乐启动（Application 创建完）后检查模块更新；设置里关掉了就什么都不做
         try {
             XposedHelpers.findAndHookMethod(android.app.Instrumentation.class, "callApplicationOnCreate", android.app.Application.class, new XC_MethodHook() {
@@ -91,14 +115,29 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "挂钩应用启动失败: " + e);
         }
-        hookLineDraw(cl, "com.lyricengine.base.v", "a");
-        hookLineDraw(cl, "com.lyricengine.ui.base.f", "mText");
+        if (!furigana) { Log.i(TAG, "振假名已关闭"); return; }
+        if (!skip("load")) hookLoad(cl);
+        // 记下界面上的歌词控件：注音在后台算好后让它们重画一次（暂停时 QQ音乐 不会自己重画，注音就一直出不来）
+        try {
+            XposedBridge.hookAllConstructors(XposedHelpers.findClass("com.lyricengine.ui.base.BaseLyricView", cl), new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    synchronized (lyricViews) { lyricViews.put((android.view.View) p.thisObject, Boolean.TRUE); }
+                }
+            });
+        } catch (Throwable e) {
+            Log.w(TAG, "挂钩歌词控件失败: " + e);
+        }
+        if (!skip("line")) hookLineDraw(cl, "com.lyricengine.base.v", "a");
+        if (!skip("line")) hookLineDraw(cl, "com.lyricengine.ui.base.f", "mText");
+        if (!skip("trans"))
         for (String v : new String[]{"com.lyricengine.ui.LineFeedAnimationLyricView$InnerLyricView",
                 "com.lyricengine.ui.MultiAnimationLyricView$InnerLyricView", "com.lyricengine.ui.MultiLyricView$d"})
             hookTransOwner(cl, v);
-        hookCanvas();
+        if (!skip("canvas")) hookCanvas();
         // 底部迷你播放条、播放页顶部的单行歌词（SingleLyricView）也只有一行高，注音会被父容器切掉：
         // 布局后让上面几层不裁剪子内容（只放开裁剪，不改大小和位置）
+        if (!skip("clip1")) {
         try {
             XposedHelpers.findAndHookMethod("com.lyricengine.ui.SingleLyricView", cl, "onDraw", Canvas.class, new XC_MethodHook() {
                 @Override
@@ -106,19 +145,16 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     android.view.View v = (android.view.View) p.thisObject;
                     if (v.getTag(0x7f0f0f0f) != null) return;
                     v.setTag(0x7f0f0f0f, Boolean.TRUE);
-                    android.view.ViewParent pp = v.getParent();
-                    for (int k = 0; k < 4 && pp instanceof android.view.ViewGroup; k++) {
-                        ((android.view.ViewGroup) pp).setClipChildren(false);
-                        ((android.view.ViewGroup) pp).setClipToPadding(false);
-                        pp = pp.getParent();
-                    }
+                    unclipFor(v);
                 }
             });
         } catch (Throwable e) {
             Log.w(TAG, "挂钩单行歌词布局失败: " + e);
         }
+        }
         // 封面页那行歌词是高度只有一行（81px）的 LineFeedAnimationLyricView，外面套着固定尺寸的容器，
         // 超出顶部的注音会被这几层裁掉。单行高度的歌词控件布局后，让它和上面几层父容器不裁剪子内容。
+        if (!skip("clip2")) {
         try {
             // LineFeedAnimationLyricView 本身没重写 onLayout（继承 ScrollView），挂它里面的 InnerLyricView
             XposedHelpers.findAndHookMethod("com.lyricengine.ui.LineFeedAnimationLyricView$InnerLyricView", cl, "onLayout",
@@ -134,19 +170,17 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                                 ((android.view.ViewGroup) v).setClipChildren(false);
                                 ((android.view.ViewGroup) v).setClipToPadding(false);
                             }
-                            android.view.ViewParent pp = v.getParent();
-                            for (int i = 0; i < 4 && pp instanceof android.view.ViewGroup; i++, pp = pp.getParent()) {
-                                ((android.view.ViewGroup) pp).setClipChildren(false);
-                                ((android.view.ViewGroup) pp).setClipToPadding(false);
-                            }
+                            unclipFor(v);
                         }
                     });
         } catch (Throwable e) {
             Log.w(TAG, "找不到单行歌词控件: " + e);
         }
+        }
         // 封面那行：歌词照原样只露出一行（遮挡关系不变）；这一行里的注音先记下来，
         // 等整个控件画完、裁剪恢复后再浮在上层补画，位置跟着歌词一起滚动。
         // 字已经滚出可见范围的行，注音也不画，不会露出上一行的残影。
+        if (!skip("feed")) {
         try {
             XposedHelpers.findAndHookMethod("com.lyricengine.ui.LineFeedAnimationLyricView", cl, "draw", Canvas.class, new XC_MethodHook() {
                 @Override
@@ -229,9 +263,11 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "挂钩单行歌词绘制失败: " + e);
         }
+        }
         // 硬件加速下，里面的歌词 View 单独重画时不会经过外层的 draw()：这时注音会被直接画一遍，
         // 加上外层补画的那一遍就成了两层（颜色变深/上下不一）。所以单独重画时也只记录，
         // 交给外层补画，并让外层重画一次。
+        if (!skip("inner")) {
         try {
             XposedHelpers.findAndHookMethod("com.lyricengine.ui.LineFeedAnimationLyricView$InnerLyricView", cl, "onDraw", Canvas.class, new XC_MethodHook() {
                 @Override
@@ -266,8 +302,10 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "挂钩单行歌词内层绘制失败: " + e);
         }
+        }
         // 换行动画期间 QQ音乐把当前行/上一行先画成只有一行高的位图（getGradientBitmap）再缩放绘制，
         // 位图里放不下注音。记下位图里那行字的位置和画笔，画位图时按同样的缩放补画注音。
+        if (!skip("bmp")) {
         try {
             XposedBridge.hookAllMethods(XposedHelpers.findClass("com.lyricengine.ui.LineFeedAnimationLyricView$InnerLyricView", cl),
                     "getGradientBitmap", new XC_MethodHook() {
@@ -289,6 +327,48 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "挂钩换行位图动画失败: " + e);
         }
+        }
+    }
+
+
+    /** 让一行高的歌词控件 v 能在自身上方画出注音：放开上面几层父容器的裁剪 */
+    static void unclipFor(android.view.View v) {
+        android.view.ViewParent pp = v.getParent();
+        for (int k = 0; k < 4 && pp instanceof android.view.ViewGroup; k++, pp = pp.getParent()) {
+            ((android.view.ViewGroup) pp).setClipChildren(false);
+            ((android.view.ViewGroup) pp).setClipToPadding(false);
+        }
+    }
+
+    private static final java.util.Map<android.view.View, Boolean> lyricViews = new java.util.WeakHashMap<>();
+    private static final Runnable REFRESH = () -> {
+        List<android.view.View> vs;
+        synchronized (lyricViews) { vs = new ArrayList<>(lyricViews.keySet()); }
+        for (android.view.View v : vs) {
+            if (!v.isAttachedToWindow()) continue;
+            v.invalidate();
+            // 封面那行的注音由外层补画（见 feed）：外层也要重画
+            if (v.getParent() instanceof android.view.View) ((android.view.View) v.getParent()).invalidate();
+        }
+    };
+
+    /** 注音结果有更新：稍后让歌词控件重画（多行同时算好时合并成一次） */
+    static void refreshLyrics() {
+        if (main == null) main = new android.os.Handler(android.os.Looper.getMainLooper());
+        main.removeCallbacks(REFRESH);
+        main.postDelayed(REFRESH, 30);
+    }
+
+    /** 调试：setprop debug.reqqmusic.skip "canvas,bmp" 之类，跳过指定挂钩（查性能问题时逐个排除） */
+    private static String skipList;
+    static boolean skip(String k) {
+        if (skipList == null) {
+            try { skipList = "," + Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.reqqmusic.skip") + ","; }
+            catch (Throwable t) { skipList = ""; }
+        }
+        boolean r = skipList.contains("," + k + ",");
+        if (r) Log.i(TAG, "调试：跳过挂钩 " + k);
+        return r;
     }
 
     // ---------------- 歌词加载 ----------------
@@ -313,12 +393,16 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 String sig = lines.size() + "|" + romaLines.size() + "|" + lines.get(0)[0] + "|" + lines.get(lines.size() - 1)[0];
                 if (sig.equals(lastSong)) return;
                 lastSong = sig;
-                worker.execute(() -> {
+                // 切歌时 QQ音乐 同时在换封面、做转场动画；词典加载要分配上百 MB，马上开始会让主线程等 GC，
+                // 封面迟迟换不过来。稍等界面换完再开始（这期间画到的行照常排队，整首算完后统一用整首的结果）
+                if (main == null) main = new android.os.Handler(android.os.Looper.getMainLooper());
+                songPending = true;
+                main.postDelayed(() -> worker.execute(() -> {
                     long t = System.currentTimeMillis();
-                    annotateSong(lines, romaLines);
+                    try { annotateSong(lines, romaLines); } finally { songPending = false; lineCache.clear(); refreshLyrics(); }
                     Log.i(TAG, "耗时 " + (System.currentTimeMillis() - t) + "ms");
                     scheduleRelease();
-                });
+                }), SONG_START_DELAY_MS);
             }
         });
         Log.i(TAG, "已挂钩歌词加载");
@@ -443,6 +527,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     }
                     Furigana.pendingWords.get().clear();
                     lineCache.clear();
+                    refreshLyrics();
                     scheduleRelease();
                     });
                 });
@@ -457,7 +542,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     /** 现场查人名读音用的单独线程（联网慢，不挡注音）。 */
     private static final java.util.concurrent.ExecutorService lookup = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         // 联网查读音：低优先级、守护线程，不和界面抢 CPU，也不拖住进程退出
-        Thread t = new Thread(r, "QQMusicFurigana-lookup");
+        Thread t = new Thread(r, "ReQQMusic-lookup");
         t.setPriority(Thread.MIN_PRIORITY);
         t.setDaemon(true);
         return t;
@@ -486,6 +571,11 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
 
     /** 当前歌是否日文歌；还没加载过歌词时为 null（退回逐行判断）。 */
     private static volatile Boolean songJapanese;
+
+    /** 歌词加载后等多久再开始整首注音（让切歌的封面、动画先完成） */
+    private static final long SONG_START_DELAY_MS = 1500;
+    /** 整首注音已排上但还没做完：这期间单行不自己算（算了也会被整首的结果替换，还会提前加载词典） */
+    private static volatile boolean songPending;
 
     private static volatile long lastUse;
     /** 主线程 Handler：用时再建（类在 zygote 里加载时还没有主线程 Looper，提前建会让整个模块加载失败） */
@@ -518,6 +608,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             for (String s : currentSentences) if (s.contains(line)) return Collections.emptyList();
         }
         if (Kana.hasRubyTarget(line) && Kana.looksJapanese(line)) {
+            if (songPending) return Collections.emptyList();
             worker.execute(() -> {
                 try {
                     // 歌词刚加载时，整首注音还没做完，界面就已经在画了，这些行会先排队单独计算。
@@ -525,6 +616,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     // 必须用整首的，不能再用单独硬标的结果把它盖掉（否则 私 会变回 わたくし、銀花 会丢注音）。
                     List<Furigana.Ruby> song = fromSongs(line);
                     lineCache.put(line, song != null ? song : Furigana.annotate(line, null));
+                    refreshLyrics();
                     scheduleRelease();
                 } catch (Throwable e) {
                     Log.w(TAG, "注音失败: " + e);
