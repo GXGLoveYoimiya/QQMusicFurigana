@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 
 import de.robv.android.xposed.XposedHelpers;
 
-/** QQ音乐内部类的反射封装（20.9.8.8 / 21.0.6.8，各版改了名的见 Q） */
+/** QQ音乐内部类的反射封装（21.0.7.8，容易改名的见 Q） */
 final class Songs {
     private Songs() {}
 
@@ -198,16 +198,16 @@ final class Songs {
         } catch (Throwable t) { Match.log("lyric reload", t); }
     }
 
-    /** 主进程把播放器广播转成 PlayEvent(message.x) 后用 message.y.a 分发，这里直接分发一个 */
+    /** 主进程把播放器广播转成 PlayEvent（Q.PLAY_EVENT）后用 Q.PLAY_EVENT_BUS 的 a 分发，这里直接分发一个 */
     static void postPlayEvent(int type, String action) {
         try {
             android.app.Application app = (android.app.Application) Class.forName("android.app.ActivityThread")
                     .getMethod("currentApplication").invoke(null);
             android.content.Intent intent = new android.content.Intent(action);
-            Class<?> x = cls("com.tencent.qqmusic.business.message.x");
+            Class<?> x = cls(Q.PLAY_EVENT);
             Object ev = x.getConstructor(int.class, android.content.Context.class, android.content.Intent.class)
                     .newInstance(type, app, intent);
-            cls("com.tencent.qqmusic.business.message.y").getMethod("a", Object.class).invoke(null, ev);
+            cls(Q.PLAY_EVENT_BUS).getMethod("a", Object.class).invoke(null, ev);
             Log.i(Match.TAG, "play event " + type + " posted");
         } catch (Throwable t) { Match.log("play event " + type, t); }
     }
@@ -218,13 +218,13 @@ final class Songs {
      */
     static void refreshUi(Object local, Object online) {
         try {
-            Object ev = XposedHelpers.newInstance(cls("com.tencent.qqmusic.business.message.q0"), local);
+            Object ev = XposedHelpers.newInstance(cls(Q.SONG_CHANGED_EVENT), local);
             for (Method m : cls("com.tencent.qqmusic.business.message.g").getMethods())
                 if (m.getName().equals("b") && m.getParameterTypes().length == 1 && m.getParameterTypes()[0] == Object.class
                         && java.lang.reflect.Modifier.isStatic(m.getModifiers())) { m.invoke(null, ev); break; }
         } catch (Throwable t) { Match.log("refresh event", t); }
         try {
-            Object player = cls("com.tencent.qqmusic.common.ipc.b0").getMethod("t").invoke(null);
+            Object player = cls("com.tencent.qqmusic.common.ipc.b0").getMethod(Q.PLAYER_GET).invoke(null);
             Object playing = XposedHelpers.callMethod(player, "getPlaySong");
             String path = path(local);
             Log.i(Match.TAG, "refresh: playing=" + (playing == null ? null : name(playing) + " fake=" + XposedHelpers.callMethod(playing, "j2"))

@@ -21,7 +21,7 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
- * QQ音乐（20.9.8.8 / 21.0.6.8 测试）：
+ * QQ音乐（21.0.7.8 测试）：
  * 1. 歌词加载完成（LyricLoadBean 构造）时，后台给原歌词每句注音，有罗马音歌词就用它校正；
  * 2. 歌词行绘制（com.lyricengine 的行对象 v / SentenceUI20）期间拦截 Canvas.drawText，
  *    在汉字上方用同一画笔缩小字号画假名，高亮颜色、描边会一并生效。
@@ -101,7 +101,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "读取设置失败: " + e);
         }
-        Q.init(cl); // 先认出 QQ音乐 版本，后面各功能用到的混淆名按版本选
+        Q.init(cl); // 核对容易改名的混淆名（见 Q）
         Match.init(cl, guard, manual, all);
         if (moduleMatch) try { AutoMatch.init(cl); } catch (Throwable t) { Log.w(TAG, "模块匹配: " + t); }
         if (tagFix) try { TagFix.init(cl); } catch (Throwable t) { Log.w(TAG, "标签修正: " + t); }

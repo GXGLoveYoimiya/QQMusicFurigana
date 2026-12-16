@@ -9,9 +9,9 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * 播放页进度条上的“副歌”标记（QQ音乐 SeekBarViewDelegate，20.9.8.8 是 playersong.gg0、21.0.6.8 是 sj0，见 Q；ImageView A。
- * 图是白色的竖线 player_progress_demo_line 或圆点 seekbar_hilight_circle，在 h4() 里用 setColorFilter
- * 染色，部分主题还 setAlpha(0.5)；在 b4() 里按副歌开始时间摆位置）。
+ * 播放页进度条上的“副歌”标记（QQ音乐 SeekBarViewDelegate，类名和方法名见 Q；ImageView A。
+ * 图是白色的竖线 player_progress_demo_line 或圆点 seekbar_hilight_circle，在上色方法（Q.SEEKBAR_UPDATE_COLOR）里用 setColorFilter
+ * 染色，部分主题还 setAlpha(0.5)；在摆放方法（Q.SEEKBAR_PLACE_MARK）里按副歌开始时间摆位置）。
  * 改成固定的颜色（默认半透明灰 SettingsActivity.DEFAULT_CHORUS_COLOR，或用户自定义的颜色，都含透明度）。
  * 不换图，形状和原来一样。
  */
@@ -30,16 +30,16 @@ final class ChorusMark {
         XC_MethodHook h = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 try { apply(p.thisObject); } catch (Throwable t) { Log.w(Hook.TAG, "副歌标记上色失败: " + t); }
-                if (p.method.getName().equals("b4")) {
+                if (p.method.getName().equals(Q.SEEKBAR_PLACE_MARK)) {
                     try { center(p.thisObject); } catch (Throwable t) { Log.w(Hook.TAG, "副歌标记定位失败: " + t); }
                 }
             }
         };
         int n = 0;
         for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
-            // h4()：主题/颜色变化时重新上色；b4(SongInfo)：换歌后重新摆放（顺便确认颜色没被别处改掉）
-            if ((m.getName().equals("h4") && m.getParameterTypes().length == 0)
-                    || (m.getName().equals("b4") && m.getParameterTypes().length == 1)) {
+            // 上色方法：主题/颜色变化时重新上色；摆放方法（参数 SongInfo）：换歌后重新摆放（顺便确认颜色没被别处改掉）
+            if ((m.getName().equals(Q.SEEKBAR_UPDATE_COLOR) && m.getParameterTypes().length == 0)
+                    || (m.getName().equals(Q.SEEKBAR_PLACE_MARK) && m.getParameterTypes().length == 1)) {
                 XposedBridge.hookMethod(m, h);
                 n++;
             }
@@ -110,7 +110,7 @@ final class ChorusMark {
         if (iv.getHeight() <= 0 || bar.getHeight() <= 0) return;
         if (iv.getTag(SCALE_TAG) == null) iv.setTag(SCALE_TAG, iv.getScaleType());
         float dp = iv.getResources().getDisplayMetrics().density;
-        // 轨道粗细：QQ音乐 存在进度条的 int 字段里（20.9.8.8 是 p，约 5dp）；取不到就按 5dp
+        // 轨道粗细：QQ音乐 存在进度条的 int 字段里（p，约 5dp）；取不到就按 5dp
         int trackH = 0;
         try { trackH = XposedHelpers.getIntField(bar, "p"); } catch (Throwable ignored) {}
         if (trackH <= 0 || trackH > bar.getHeight()) trackH = Math.round(5 * dp);

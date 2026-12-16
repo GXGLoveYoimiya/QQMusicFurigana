@@ -9,7 +9,7 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * 本地歌曲标签读取修正（QQ音乐 20.9.8.8 / 21.0.6.8）。
+ * 本地歌曲标签读取修正（QQ音乐 21.0.7.8）。
  * 扫描本地歌曲时 QQ音乐 用 common.id3.d.h(Format, 读取器, 路径) 读歌名/歌手/专辑，它自带的解析器有几处问题：
  * - MP3 的 ID3v2 只要缺一项（比如没有专辑）就整个丢掉，退回只读 ID3v1；
  * - ID3v2.4 的帧长度按普通整数读（应为 synchsafe），遇到封面等大帧后面的帧全部错位；

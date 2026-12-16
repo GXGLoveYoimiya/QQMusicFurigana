@@ -47,7 +47,7 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 ## Requirements
 
 - Android 12 or later, rooted, with LSPosed (or a compatible Xposed framework)
-- QQ Music (tested on 20.9.8.8 and 21.0.6.8)
+- QQ Music (tested on 21.0.7.8)
 - Only tested on a Xiaomi 15 Pro so far. Other devices should work too; if you run into problems, please open an [issue](https://github.com/GXGLoveYoimiya/ReQQMusic/issues).
 
 ## Installation

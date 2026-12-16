@@ -46,7 +46,7 @@
 ## 要求
 
 - Android 12 及以上，已 Root，装有 LSPosed（或兼容的 Xposed 框架）
-- QQ音乐（在 20.9.8.8 和 21.0.6.8 上测试）
+- QQ音乐（在 21.0.7.8 上测试）
 - 目前只在 Xiaomi 15 Pro 上实测过。其他机型理论上也能用，遇到问题欢迎在 [Issues](https://github.com/GXGLoveYoimiya/ReQQMusic/issues) 反馈。
 
 ## 安装

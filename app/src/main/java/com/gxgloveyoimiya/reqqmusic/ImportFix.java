@@ -18,7 +18,7 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * 自己导入的歌曲不算 QQ音乐 下载（QQ音乐 20.9.8.8 / 21.0.6.8）。
+ * 自己导入的歌曲不算 QQ音乐 下载（QQ音乐 21.0.7.8）。
  *
  * 扫描本地歌曲时 QQ音乐 用 songidtag.b.b(路径) 读文件里它自己写入的歌曲标识（UFID / SongIdTag），
  * 读到了就把这首当成“QQ音乐 下载的在线歌曲”（type 2）存库，而不是本地歌曲（type 0）。

@@ -5,51 +5,45 @@ import android.util.Log;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * QQ音乐 各版本之间改了名的混淆名。QQ音乐 一更新，类里插进新方法，后面的混淆名就整体顺延，
- * 同一个名字在新版里会变成别的方法（比如 SongInfo.r3 旧版是歌名、21.0.6.8 是一个数字），所以不能只看名字在不在。
- * 启动时按特征判断是哪一版，选对应的一套名字。没改名的类和方法直接写在各处，不放这里。
- *
- * 判断依据：SongInfo.r3() 旧版返回 String（歌名），21.0.6.8 起返回 long。
+ * QQ音乐 更新时容易改名的混淆名，集中放在这里（按 QQ音乐 21.0.7.8）。QQ音乐 一更新，类里插进新方法，
+ * 后面的混淆名就整体顺延，同一个名字在新版里会变成别的方法，所以不能只看名字在不在。
+ * 适配新版时：用新旧两版 dex 对比模块用到的类，把改了名的改在这里。没改过名的类和方法直接写在各处。
  */
 final class Q {
     private Q() {}
 
-    /** 识别出的版本：20.9.8.8 或 21.0.6.8（只用于日志） */
-    static String version = "20.9.8.8";
-
     // SongInfo
-    static String NAME = "r3", SINGER = "g4", IS_LOCAL = "v6", IS_MATCHED = "l6", SET_DURATION = "X7", SET_MATCH_STATE = "P8";
+    static final String NAME = "s3", SINGER = "h4", IS_LOCAL = "w6", IS_MATCHED = "m6", SET_DURATION = "Y7", SET_MATCH_STATE = "R8";
     // BasicSongPro（SongInfo.b()）的两个 int setter：音质（字段 d0，列 quality）、码率（字段 Z，列 file_bitrate）。
-    // 21.0.6.8 里 B4 是付费类型（A0），不要弄混
-    static String PRO_SET_H = "A4", PRO_SET_D = "o3";
-    // SongInfo 的歌曲类型（0 本地、2 在线）；db.adapter.d 的“删除本地歌曲”（日志 [deleteLocalFolderSong]）。
-    // 21.0.6.8 里 d.f1 是另一个写库方法，不要弄混
-    static String TYPE = "a5", DEL_LOCAL_SONG = "f1";
+    // B4 是付费类型（A0），不要弄混
+    static final String PRO_SET_H = "C4", PRO_SET_D = "p3";
+    // SongInfo 的歌曲类型（0 本地、2 在线）
+    static final String TYPE = "b5";
+    // db.adapter.d 的“删除本地歌曲”（日志 [deleteLocalFolderSong]，参数 SongInfo）
+    static final String DEL_LOCAL_SONG = "q1";
     // 迷你播放条封面缓存（MinibarImageLoaderHelper）
-    static String MINIBAR_CACHE = "com.tencent.qqmusic.ui.minibar.e2";
-    // 播放页进度条（SeekBarViewDelegate，副歌标记所在）
-    static String SEEKBAR_DELEGATE = "com.tencent.qqmusic.business.playernew.view.playersong.gg0";
+    static final String MINIBAR_CACHE = "com.tencent.qqmusic.ui.minibar.g2";
+    // 播放页进度条（SeekBarViewDelegate，副歌标记所在）：按副歌时间摆标记的方法、主题变化时重新上色的方法
+    static final String SEEKBAR_DELEGATE = "com.tencent.qqmusic.business.playernew.view.playersong.xj0";
+    static final String SEEKBAR_PLACE_MARK = "c4", SEEKBAR_UPDATE_COLOR = "i4";
+    // 事件：播放器事件 PlayEvent（int, Context, Intent）、它的分发器（静态 a(Object)）、歌曲信息变更事件（构造参数 SongInfo）
+    static final String PLAY_EVENT = "com.tencent.qqmusic.business.message.y";
+    static final String PLAY_EVENT_BUS = "com.tencent.qqmusic.business.message.z";
+    static final String SONG_CHANGED_EVENT = "com.tencent.qqmusic.business.message.r0";
+    // 主进程拿播放器接口（common.ipc.b0 的静态方法，返回 common.ipc.d）
+    static final String PLAYER_GET = "u";
 
+    /** 启动时核对几个关键名字的返回类型，对不上说明 QQ音乐 又更新了，记一笔方便排查 */
     static void init(ClassLoader cl) {
         try {
             Class<?> song = XposedHelpers.findClass(Songs.SONG, cl);
-            if (song.getMethod("r3").getReturnType() != String.class) {
-                version = "21.0.6.8";
-                NAME = "s3"; SINGER = "h4"; IS_LOCAL = "w6"; IS_MATCHED = "m6"; SET_DURATION = "Y7"; SET_MATCH_STATE = "R8";
-                PRO_SET_H = "C4"; PRO_SET_D = "p3";
-                TYPE = "b5"; DEL_LOCAL_SONG = "i1";
-                MINIBAR_CACHE = "com.tencent.qqmusic.ui.minibar.g2";
-                SEEKBAR_DELEGATE = "com.tencent.qqmusic.business.playernew.view.playersong.sj0";
-            }
-            // 选中的名字至少要都存在、类型对得上，否则说明又是没适配过的新版本，记一笔方便排查
             check(song, NAME, String.class);
             check(song, SINGER, String.class);
             check(song, IS_LOCAL, boolean.class);
             check(song, IS_MATCHED, boolean.class);
             check(song, TYPE, int.class);
-            Log.i(Hook.TAG, "QQ音乐 内部名按 " + version + " 适配");
         } catch (Throwable t) {
-            Log.w(Hook.TAG, "识别 QQ音乐 版本失败: " + t);
+            Log.w(Hook.TAG, "QQ音乐 版本未适配: " + t);
         }
     }
 

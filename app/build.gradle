@@ -13,8 +13,8 @@ android {
         applicationId 'com.gxgloveyoimiya.reqqmusic'
         minSdk 31
         targetSdk 37
-        versionCode 6
-        versionName '1.5'
+        versionCode 7
+        versionName '1.6'
     }
 
     def ksPath = System.getenv('SIGN_PROPS') ?: findProperty('signProps') ?: "${rootDir}/../../_toolchain/GXGLoveYoimiya.keystore.properties"

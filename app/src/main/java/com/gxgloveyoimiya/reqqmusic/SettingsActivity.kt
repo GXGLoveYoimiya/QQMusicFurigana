@@ -161,7 +161,7 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_NAV_BLUR = "nav_blur"
         const val QQMUSIC = "com.tencent.qqmusic"
         /** 适配并实测过的 QQ音乐 版本（模块依赖它的内部类，版本差太多可能失效；各版改了名的内部名见 Q.java） */
-        val TESTED_QQMUSIC = listOf("20.9.8.8", "21.0.6.8")
+        val TESTED_QQMUSIC = listOf("21.0.7.8")
         const val REPO = "https://github.com/GXGLoveYoimiya/ReQQMusic"
     }
 
