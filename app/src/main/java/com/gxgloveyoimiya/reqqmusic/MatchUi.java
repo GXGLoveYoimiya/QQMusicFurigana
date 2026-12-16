@@ -36,6 +36,8 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import de.robv.android.xposed.XposedHelpers;
+
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -133,13 +135,26 @@ final class MatchUi {
         return args.length == 0 ? res.getString(id) : res.getString(id, args);
     }
 
-    static void show(Activity a, Object song, Runnable dismissMenu) {
-        try { res = UpdateCheck.moduleResources(a); } catch (Throwable e) { Match.log("module resources", e); return; }
-        if (a == null || a.isFinishing()) return;
-        Sheet s = new Sheet();
-        s.a = a; s.song = song; s.dismissMenu = dismissMenu; s.p = new Pal(night(a));
-        Pal p = s.p;
+    /** 底部面板外壳（与匹配面板相同的圆角、遮罩和动画） */
+    private static Dialog sheet(Activity a, View root) {
+        Dialog dlg = new Dialog(a);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        FrameLayout wrap = new FrameLayout(a);
+        wrap.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        dlg.setContentView(wrap);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setWindowAnimations(android.R.style.Animation_InputMethod);
+            w.setDimAmount(0.45f);
+        }
+        dlg.setCanceledOnTouchOutside(true);
+        return dlg;
+    }
 
+    private static LinearLayout sheetRoot(Activity a, Pal p) {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
@@ -148,7 +163,160 @@ final class MatchUi {
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         root.setBackground(bg);
         root.setPadding(dp(a, 20), dp(a, 22), dp(a, 20), dp(a, 16));
+        return root;
+    }
 
+    /** 卡片里的小按钮：filled = 绿底白字，否则为浅底 */
+    private static TextView pill(Activity a, Pal p, String label, boolean filled, int textColor) {
+        TextView b = text(a, 14, filled ? Color.WHITE : textColor, filled);
+        b.setText(label);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setPadding(dp(a, 12), 0, dp(a, 12), 0);
+        int ripple = filled ? 0x33FFFFFF : p.divider;
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), round(filled ? GREEN : p.field, dp(a, 17)), null));
+        return b;
+    }
+
+    /**
+     * 待确认的歌曲：每首一张卡片，写明原因和当前匹配，下面三个按钮——
+     * 选择结果（打开匹配面板）/ 保留当前（已匹配时才有，记为用户确认）/ 不匹配（已匹配的还原，以后也不再自动匹配）。
+     */
+    static void showPending(Activity a) {
+        if (a == null || a.isFinishing()) return;
+        try { ensureRes(a); } catch (Throwable t) { Match.log("res", t); return; }
+        List<java.util.Map.Entry<String, Integer>> items = AutoMatch.Pending.list();
+        if (items.isEmpty()) return;
+        Pal p = new Pal(night(a));
+        LinearLayout root = sheetRoot(a, p);
+
+        TextView title = text(a, 19, p.text, true);
+        title.setText(t(R.string.match_pending_title));
+        root.addView(title);
+        TextView hint = text(a, 13, p.sub, false);
+        hint.setText(t(R.string.match_pending_hint));
+        hint.setLineSpacing(dp(a, 3), 1f);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hl.topMargin = dp(a, 8);
+        root.addView(hint, hl);
+
+        ScrollView scroll = new ScrollView(a);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.topMargin = dp(a, 12);
+        root.addView(scroll, sl);
+
+        Dialog dlg = sheet(a, root);
+        // 卡片多时限制高度（超出部分滚动）；处理掉几张后高度跟着缩
+        int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.6f);
+        list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int want = b - t > maxH ? maxH : ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (sl.height != want) { sl.height = want; scroll.post(() -> scroll.setLayoutParams(sl)); }
+        });
+
+        for (java.util.Map.Entry<String, Integer> e : items) {
+            String path = e.getKey();
+            Object song = AutoMatch.findSong(path);
+            boolean matched = song != null && Songs.isMatched(song);
+
+            LinearLayout card = new LinearLayout(a);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(round(p.card, dp(a, 14)));
+            card.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+
+            TextView name = text(a, 15, p.text, true);
+            name.setText(fileName(path));
+            name.setMaxLines(2);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setLineSpacing(dp(a, 2), 1f);
+            card.addView(name);
+
+            StringBuilder detail = new StringBuilder(t(AutoMatch.reasonText(e.getValue())));
+            String note = AutoMatch.Pending.note(path);
+            if (note != null && !note.isEmpty()) detail.append("\nAI：").append(note);
+            if (song == null) detail.append('\n').append(t(R.string.match_pending_missing));
+            else detail.append('\n').append(matched ? t(R.string.match_current, Songs.name(song) + " / " + Songs.singer(song)) : t(R.string.match_none));
+            TextView info = text(a, 13, p.sub, false);
+            info.setText(detail);
+            info.setLineSpacing(dp(a, 3), 1f);
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            il.topMargin = dp(a, 6);
+            card.addView(info, il);
+
+            LinearLayout buttons = new LinearLayout(a);
+            buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bl.topMargin = dp(a, 12);
+            card.addView(buttons, bl);
+
+            Runnable done = () -> {
+                list.removeView(card);
+                if (list.getChildCount() == 0) { dlg.dismiss(); toast(a, t(R.string.match_pending_done)); }
+            };
+            TextView skip = pill(a, p, t(R.string.match_pending_skip), false, p.sub);
+            skip.setOnClickListener(v -> {
+                if (matched) restore(a, song);
+                Pins.put(path, 0L);
+                done.run();
+            });
+            addPill(a, buttons, skip);
+            if (matched) {
+                TextView keep = pill(a, p, t(R.string.match_pending_keep), false, GREEN);
+                keep.setOnClickListener(v -> {
+                    try { Pins.put(path, (Long) XposedHelpers.callMethod(song, "j2")); } // j2：匹配到的在线歌曲 ID
+                    catch (Throwable t) { Match.log("pending keep", t); return; }
+                    done.run();
+                });
+                addPill(a, buttons, keep);
+            }
+            if (song != null) {
+                TextView choose = pill(a, p, t(R.string.match_pending_choose), true, 0);
+                choose.setOnClickListener(v -> { dlg.dismiss(); show(a, song, () -> {}); });
+                addPill(a, buttons, choose);
+            }
+
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (list.getChildCount() > 0) cl.topMargin = dp(a, 10);
+            list.addView(card, cl);
+        }
+        dlg.show();
+    }
+
+    private static void addPill(Activity a, LinearLayout row, TextView b) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(a, 34));
+        if (row.getChildCount() > 0) lp.leftMargin = dp(a, 8);
+        row.addView(b, lp);
+    }
+
+    /**
+     * 用 QQ音乐 自己的“还原”（songidtag.b.d）把已匹配的本地歌曲恢复成未匹配。
+     * 这里拿到的是曲库里那份对象，本地歌曲列表显示的是另一份，还原后要让 QQ音乐 重新载入列表（localsong.g.k()）才会刷新。
+     */
+    private static void restore(Activity a, Object song) {
+        android.content.Context ctx = a.getApplicationContext();
+        IO.execute(() -> {
+            try {
+                Match.cl.loadClass("com.tencent.qqmusic.common.id3.songidtag.b")
+                        .getMethod("d", Match.cl.loadClass(Songs.SONG), android.content.Context.class)
+                        .invoke(null, song, ctx);
+                Object lib = Match.cl.loadClass("com.tencent.qqmusic.business.userdata.localsong.g").getMethod("s").invoke(null);
+                XposedHelpers.callMethod(lib, "k");
+            } catch (Throwable t) { Match.log("pending restore", t); }
+        });
+    }
+
+    static void show(Activity a, Object song, Runnable dismissMenu) {
+        try { res = UpdateCheck.moduleResources(a); } catch (Throwable e) { Match.log("module resources", e); return; }
+        if (a == null || a.isFinishing()) return;
+        Sheet s = new Sheet();
+        s.a = a; s.song = song; s.dismissMenu = dismissMenu; s.p = new Pal(night(a));
+        Pal p = s.p;
+
+        LinearLayout root = sheetRoot(a, p);
 
         // 标题行
         LinearLayout titleRow = new LinearLayout(a);
@@ -183,7 +351,12 @@ final class MatchUi {
             TextView pl = text(a, 14, GREEN, false);
             pl.setText(t(R.string.match_pending, pend));
             pl.setPadding(0, dp(a, 6), 0, dp(a, 2));
-            pl.setOnClickListener(v -> { if (s.dlg != null) s.dlg.dismiss(); AutoMatch.showPending(a); });
+            pl.setOnClickListener(v -> {
+                if (s.dlg != null) s.dlg.dismiss();
+                // 后面的歌曲菜单显示的是旧信息，处理完待确认后会对不上，一起关掉
+                s.dismissMenu.run();
+                AutoMatch.showPending(a);
+            });
             root.addView(pl);
         }
 
@@ -274,21 +447,9 @@ final class MatchUi {
         s.action = action;
         action.setOnClickListener(v -> { if (s.chosen != null) apply(s); });
 
-        Dialog dlg = new Dialog(a);
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        FrameLayout wrap = new FrameLayout(a);
-        wrap.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-        dlg.setContentView(wrap);
+        Dialog dlg = sheet(a, root);
         Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setGravity(Gravity.BOTTOM);
-            w.setWindowAnimations(android.R.style.Animation_InputMethod);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-            w.setDimAmount(0.45f);
-        }
-        dlg.setCanceledOnTouchOutside(true);
+        if (w != null) w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         s.dlg = dlg;
 
         Runnable doSearch = () -> {

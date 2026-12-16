@@ -86,8 +86,11 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Layers
 import top.yukonga.miuix.kmp.icon.extended.Hide
+import top.yukonga.miuix.kmp.icon.extended.Import
+import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Alarm
 import top.yukonga.miuix.kmp.icon.extended.Community
+import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.Contacts
 import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -140,6 +143,7 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_MATCH_MANUAL = "match_manual"
         const val KEY_MATCH_ALL = "match_all"
         const val KEY_TAG_FIX = "tag_fix"
+        const val KEY_IMPORT_FIX = "import_fix"
         const val KEY_MATCH_MODULE = "match_module"
         const val KEY_AI_MATCH = "ai_match"
         const val KEY_AI_URL = "ai_url"
@@ -151,11 +155,13 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_CHORUS_MARK = "chorus_mark"
         const val KEY_CHORUS_CUSTOM = "chorus_custom"
         const val KEY_CHORUS_COLOR = "chorus_color"
+        /** 自定义副歌标记的默认颜色：半透明灰（AARRGGBB），设置页和 Hook 共用 */
+        const val DEFAULT_CHORUS_COLOR = 0x75757575
         const val KEY_FLOATING_NAV = "floating_nav"
         const val KEY_NAV_BLUR = "nav_blur"
         const val QQMUSIC = "com.tencent.qqmusic"
-        /** 适配并测试过的 QQ音乐 版本（模块依赖它的内部类，版本差太多可能失效）。 */
-        const val TESTED_QQMUSIC = "20.9.8.8"
+        /** 适配并实测过的 QQ音乐 版本（模块依赖它的内部类，版本差太多可能失效；各版改了名的内部名见 Q.java） */
+        val TESTED_QQMUSIC = listOf("20.9.8.8", "21.0.6.8")
         const val REPO = "https://github.com/GXGLoveYoimiya/ReQQMusic"
     }
 
@@ -202,6 +208,7 @@ private val FEATURES = listOf(
     SettingsActivity.KEY_MATCH_MANUAL to false,
     SettingsActivity.KEY_MATCH_ALL to false,
     SettingsActivity.KEY_TAG_FIX to false,
+    SettingsActivity.KEY_IMPORT_FIX to false,
     SettingsActivity.KEY_MATCH_MODULE to false,
     SettingsActivity.KEY_AI_MATCH to false,
     SettingsActivity.KEY_CHORUS_MARK to false,
@@ -342,7 +349,7 @@ private fun Page(title: String, bottom: Dp, actions: @Composable RowScope.() -> 
 private fun HomePage(active: Boolean, enabled: Int, go: (Int) -> Unit, bottom: Dp) {
     val context = LocalContext.current
     val qqVersion = remember { qqVersion(context) }
-    val mismatch = qqVersion != null && qqVersion != SettingsActivity.TESTED_QQMUSIC
+    val mismatch = qqVersion != null && qqVersion !in SettingsActivity.TESTED_QQMUSIC
     val scope = rememberCoroutineScope()
     var restarting by remember { mutableStateOf(false) }
     var showRestart by remember { mutableStateOf(false) }
@@ -409,7 +416,7 @@ private fun HomePage(active: Boolean, enabled: Int, go: (Int) -> Unit, bottom: D
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     InfoRow(stringResource(R.string.info_module), BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
                     InfoRow(stringResource(R.string.info_qqmusic), qqVersion ?: stringResource(R.string.settings_qqmusic_missing))
-                    InfoRow(stringResource(R.string.info_tested), SettingsActivity.TESTED_QQMUSIC)
+                    InfoRow(stringResource(R.string.info_tested), SettingsActivity.TESTED_QQMUSIC.joinToString(" / "))
                     InfoRow(stringResource(R.string.info_android), Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
                     if (mismatch) Text(
                         stringResource(R.string.settings_qqmusic_mismatch),
@@ -539,6 +546,8 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
             Group {
                 PrefSwitch(prefs, SettingsActivity.KEY_TAG_FIX, false, MiuixIcons.Regular.Notes,
                     R.string.pref_tag_fix, R.string.pref_tag_fix_summary, onChange)
+                PrefSwitch(prefs, SettingsActivity.KEY_IMPORT_FIX, false, MiuixIcons.Regular.Import,
+                    R.string.pref_import_fix, R.string.pref_import_fix_summary, onChange)
             }
         }
         item {
@@ -668,6 +677,7 @@ private fun SettingsPage(
                     Triple(MiuixIcons.Regular.Report, R.string.settings_issues, SettingsActivity.REPO + "/issues"),
                     Triple(MiuixIcons.Regular.Contacts, R.string.settings_author, "https://github.com/GXGLoveYoimiya"),
                     Triple(MiuixIcons.Regular.Community, R.string.settings_blog, "https://gxgloveyoimiya.github.io"),
+                    Triple(MiuixIcons.Regular.Favorites, R.string.settings_donate, "https://gxgloveyoimiya.github.io/donate"),
                 ).forEach { (ic, label, url) ->
                     ArrowPreference(
                         title = stringResource(label),
@@ -676,6 +686,11 @@ private fun SettingsPage(
                         onClick = { openUrl(context, url) },
                     )
                 }
+                BasicComponent(
+                    title = stringResource(R.string.settings_license),
+                    summary = stringResource(R.string.settings_license_gpl3),
+                    startAction = { RowIcon(MiuixIcons.Regular.Info) },
+                )
             }
         }
     }
@@ -746,15 +761,18 @@ private fun PrefSwitch(
     )
 }
 
+/** 颜色代码：不透明时 6 位 RRGGBB，半透明时 8 位 AARRGGBB */
+private fun colorCode(c: Int) = if (c ushr 24 == 0xFF) "%06X".format(c and 0xFFFFFF) else "%08X".format(c)
+
 /** 副歌标记：总开关 → 自定义颜色开关 → 颜色（点开取色器）。 */
 @Composable
 private fun ChorusPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     var on by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_CHORUS_MARK, false)) }
     var custom by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_CHORUS_CUSTOM, false)) }
-    var color by remember { mutableIntStateOf(prefs.getInt(SettingsActivity.KEY_CHORUS_COLOR, DEFAULT_CHORUS_COLOR)) }
+    var color by remember { mutableIntStateOf(prefs.getInt(SettingsActivity.KEY_CHORUS_COLOR, SettingsActivity.DEFAULT_CHORUS_COLOR)) }
     var picking by remember { mutableStateOf(false) }
     var draft by remember { mutableIntStateOf(color) }
-    var hex by remember { mutableStateOf("%06X".format(color and 0xFFFFFF)) }
+    var hex by remember { mutableStateOf(colorCode(color)) }
     var pickerKey by remember { mutableIntStateOf(0) }
     SwitchPreference(
         title = stringResource(R.string.pref_chorus_mark),
@@ -773,13 +791,13 @@ private fun ChorusPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         )
         if (custom) ArrowPreference(
             title = stringResource(R.string.pref_chorus_color),
-            summary = "#%06X".format(color and 0xFFFFFF),
+            summary = "#" + colorCode(color),
             startAction = {
                 Box(
                     Modifier.padding(end = 16.dp).size(24.dp).clip(RoundedCornerShape(12.dp)).background(Color(color))
                 )
             },
-            onClick = { draft = color; hex = "%06X".format(color and 0xFFFFFF); picking = true },
+            onClick = { draft = color; hex = colorCode(color); picking = true },
         )
     }
     OverlayDialog(
@@ -792,8 +810,8 @@ private fun ChorusPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
             ColorPicker(
                 color = Color(draft),
                 onColorChanged = { c ->
-                    draft = c.toArgb() or 0xFF000000.toInt()
-                    hex = "%06X".format(draft and 0xFFFFFF)
+                    draft = c.toArgb()
+                    hex = colorCode(draft)
                 },
             )
         }
@@ -804,13 +822,21 @@ private fun ChorusPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
                 hex = t.trim().removePrefix("#").filter { it.isLetterOrDigit() }.take(8).uppercase()
                 val v = hex.toLongOrNull(16)
                 if (v != null && (hex.length == 6 || hex.length == 8)) {
-                    draft = v.toInt() or 0xFF000000.toInt()
+                    // 6 位按不透明处理，8 位的前两位是透明度
+                    draft = if (hex.length == 6) v.toInt() or 0xFF000000.toInt() else v.toInt()
                     pickerKey++
                 }
             },
             label = stringResource(R.string.pref_chorus_color_hex),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+        )
+        // 例子放在输入框下面：写进输入框提示会折行，和输入的代码叠在一起
+        Text(
+            stringResource(R.string.pref_chorus_color_hex_hint),
+            fontSize = 14.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp),
         )
         Spacer(Modifier.height(24.dp))
         DialogButtons(
@@ -851,10 +877,12 @@ private fun MatchModePrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     )
     OverlayDropdownPreference(
         title = stringResource(R.string.pref_match_mode),
-        summary = descs[mode],
+        // 选项名放进说明第一行，右侧不显示：日文、英文的选项名很长，放右边会把标题和说明挤成窄条
+        summary = names[mode] + "\n" + descs[mode],
         startAction = { RowIcon(MiuixIcons.Regular.Ok) },
         items = names,
         selectedIndex = mode,
+        showValue = false,
         onSelectedIndexChange = { i ->
             mode = i
             prefs.edit()
@@ -1143,8 +1171,6 @@ private fun AiPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     }
 }
 
-/** 自定义副歌标记的默认颜色（和 Hook 里一致） */
-private const val DEFAULT_CHORUS_COLOR = 0xFF31C27C.toInt()
 
 /** MIUI 对话框底部的两个按钮：左边取消，右边主色确认。 */
 @Composable

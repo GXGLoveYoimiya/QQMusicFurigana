@@ -25,18 +25,20 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
   - QQ Music default: Leaves QQ Music's auto matching unchanged.
   - QQ Music matching with safeguards: Keeps QQ Music's auto matching, but rejects results whose duration differs too much or that are karaoke, live, other-language or other versions. Songs you matched manually or restored are not overwritten.
   - Match with the module: Disables QQ Music's built-in matching and lets the module search and judge by title, artist and duration, excluding covers, reuploads, DJ, speed-changed, karaoke, live, other-language and other versions. Songs that cannot be decided are listed under "Songs to confirm" for you to choose.
-- **AI match decisions** (only available when "Match with the module" is selected): When the rules cannot decide, sends the local song details and search results to the AI API you configure and lets it pick. Just paste an API key to auto-detect the provider (DeepSeek, Qwen, Kimi, Zhipu, Google Gemini, OpenAI, OpenRouter, Claude, etc.) and choose a model from the list; you can also specify a provider manually or enter any OpenAI-compatible API.
+- **AI match decisions** (only available when "Match with the module" is selected): When the rules cannot decide, sends the local song details and search results to the AI API you configure and lets it pick. Just paste an API key to auto-detect the provider (DeepSeek, Qwen, Kimi, Zhipu, Google Gemini, OpenAI, OpenRouter, Claude, etc.) and choose a model from the list; you can also specify a provider manually or enter any OpenAI-compatible API. If the AI API cannot be reached, calls are paused for 10 minutes and the rules decide in the meantime, so songs do not each wait for a timeout.
 - **Manual matching**: Tap the cover or title in a local song's menu to open the matching panel, where you can search for and select a song to match, restore the match, or let the module re-match automatically.
+- **Songs to confirm**: Open "songs to confirm" in the matching panel and choose, song by song, "Choose", "Keep" or "Don't match". When a manual "Re-match automatically" leaves songs to confirm, this list opens directly.
 - **Match all local songs automatically**: Matches all unmatched local songs in the background after QQ Music starts.
 - Cleans up titles before searching by stripping track numbers, underscores, and labels such as Mastering / Hi-Res / file formats. Automatically refreshes the cover, lyrics and thumbnail after matching.
 
 ### Local files
 
 - **Local song tag fix**: Re-reads the title, artist and album with the system parser to fix missing or garbled tags when QQ Music reads them (such as Japanese MP3 tags). When a file has no tags, removes the track number from the file name.
+- **Tell imported songs from downloads**: Files downloaded from QQ Music, decoded and then imported yourself still carry a QQ Music song ID, so QQ Music treats them as its own downloads. When enabled, songs outside the QQ Music download folder (qqmusic/song) are treated as imported local songs and matched to the song the ID points to. Songs already misrecognized are converted when QQ Music starts, without affecting playlists such as "我喜欢". QQ Music encrypted formats are still recognized.
 
 ### Player
 
-- **Enhanced chorus marker**: Shows the chorus marker on the player progress bar in the progress bar color so it stays visible on every theme. You can also set a custom color (via color picker or by entering a color code).
+- **Enhanced chorus marker**: Shows the chorus marker on the player progress bar in a clear color (semi-transparent gray by default), aligned to where the chorus starts, so it stays visible on every theme. You can also set a custom color and transparency (via color picker or by entering a color code).
 
 ### Other
 
@@ -45,7 +47,7 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 ## Requirements
 
 - Android 12 or later, rooted, with LSPosed (or a compatible Xposed framework)
-- QQ Music (tested on 20.9.8.8)
+- QQ Music (tested on 20.9.8.8 and 21.0.6.8)
 - Only tested on a Xiaomi 15 Pro so far. Other devices should work too; if you run into problems, please open an [issue](https://github.com/GXGLoveYoimiya/ReQQMusic/issues).
 
 ## Installation

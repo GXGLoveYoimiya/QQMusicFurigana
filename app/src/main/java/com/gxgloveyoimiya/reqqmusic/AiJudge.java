@@ -23,10 +23,18 @@ final class AiJudge {
     static volatile boolean on;
     static volatile String url = "", key = "", model = "";
 
-    /** 开关开着而且地址、模型都填了 */
+    /** 网络出错（连不上、超时）后暂停调用到这个时间：连不上时每首都要等满超时，几百首会拖几个小时 */
+    private static volatile long pausedUntil;
+    static final long PAUSE_MS = 10 * 60_000L;
+
+    /** 开关开着、地址和模型都填了，而且没在暂停中 */
     static boolean ready() {
-        return on && url != null && !url.trim().isEmpty() && model != null && !model.trim().isEmpty();
+        return on && url != null && !url.trim().isEmpty() && model != null && !model.trim().isEmpty()
+                && System.currentTimeMillis() >= pausedUntil;
     }
+
+    /** 自动匹配时网络出错：暂停一段时间，这期间的歌按规则判断，判断不了的交给用户 */
+    static void pauseAfterNetworkError() { pausedUntil = System.currentTimeMillis() + PAUSE_MS; }
 
     /** 给 AI 的判断规则 */
     static final String SYSTEM_PROMPT = String.join("\n",

@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 
 import de.robv.android.xposed.XposedHelpers;
 
-/** QQ音乐内部类的反射封装（20.9.8.8） */
+/** QQ音乐内部类的反射封装（20.9.8.8 / 21.0.6.8，各版改了名的见 Q） */
 final class Songs {
     private Songs() {}
 
@@ -19,8 +19,8 @@ final class Songs {
     static final String QUERY_LISTENER = "com.tencent.qqmusic.business.song.query.d$i";
     static final String QUERY_REPORT = "com.tencent.qqmusic.business.userdata.songswitch.songqueryreport.songquery.a";
 
-    static String name(Object s) { return (String) XposedHelpers.callMethod(s, "r3"); }
-    static String singer(Object s) { return (String) XposedHelpers.callMethod(s, "g4"); }
+    static String name(Object s) { return (String) XposedHelpers.callMethod(s, Q.NAME); }
+    static String singer(Object s) { return (String) XposedHelpers.callMethod(s, Q.SINGER); }
     static String album(Object s) { return (String) XposedHelpers.callMethod(s, "y1"); }
     static long duration(Object s) { return (Long) XposedHelpers.callMethod(s, "b2"); }
     static String path(Object s) { return (String) XposedHelpers.callMethod(s, "m2"); }
@@ -63,10 +63,12 @@ final class Songs {
         }
     }
 
+    /** 歌曲类型：0 本地，2 在线（含 QQ音乐 下载的） */
+    static int type(Object s) { return (Integer) XposedHelpers.callMethod(s, Q.TYPE); }
     /** 本地歌曲（含已匹配的） */
-    static boolean isLocal(Object s) { return (Boolean) XposedHelpers.callMethod(s, "v6"); }
+    static boolean isLocal(Object s) { return (Boolean) XposedHelpers.callMethod(s, Q.IS_LOCAL); }
     /** 已匹配到在线歌曲 */
-    static boolean isMatched(Object s) { return (Boolean) XposedHelpers.callMethod(s, "l6"); }
+    static boolean isMatched(Object s) { return (Boolean) XposedHelpers.callMethod(s, Q.IS_MATCHED); }
 
     private static Class<?> cls(String n) throws ClassNotFoundException { return Match.cl.loadClass(n); }
 
@@ -126,10 +128,6 @@ final class Songs {
     }
 
     /**
-     * 和 QQ音乐“还原”之后做的一样：发歌曲信息变更事件（封面等刷新），
-     * 改的是正在播放的歌时再发重载歌词广播（这条广播会把歌词换成给定歌曲的，所以只对当前歌发）。
-     */
-    /**
      * 本地歌曲列表（localsong.g.s().N()）里同一个文件的对象和菜单拿到的不是同一个；
      * 自动匹配改的是列表里那份，缩略图等也读那份，所以这里一并更新。
      */
@@ -141,9 +139,10 @@ final class Songs {
             int n = 0;
             java.util.List<Object> changed = new java.util.ArrayList<>();
             if (all != null && path != null) for (Object s : all) {
-                if (s == null || s == local || !path.equals(path(s))) continue;
+                // 只改本地歌曲；同一文件也可能对应一条在线歌曲记录（下载或已匹配的），不能用本地信息覆盖它
+                if (s == null || s == local || !path.equals(path(s)) || type(s) != 0) continue;
                 copyOnline(s, online);
-                XposedHelpers.callMethod(s, "P8", 2);
+                XposedHelpers.callMethod(s, Q.SET_MATCH_STATE, 2);
                 changed.add(s);
                 n++;
             }
@@ -153,10 +152,10 @@ final class Songs {
         } catch (Throwable t) { Match.log("library copies", t); }
     }
 
-    /** 迷你播放条封面按歌曲缓存（ui.minibar.e2 的静态 LruCache / 无图名单），不清掉就一直显示旧封面 */
+    /** 迷你播放条封面按歌曲缓存（MinibarImageLoaderHelper 的静态 LruCache / 无图名单），不清掉就一直显示旧封面 */
     static void clearMinibarCache() {
         try {
-            Class<?> c = cls("com.tencent.qqmusic.ui.minibar.e2");
+            Class<?> c = cls(Q.MINIBAR_CACHE);
             int n = 0;
             for (java.lang.reflect.Field f : c.getDeclaredFields()) {
                 if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
@@ -213,6 +212,10 @@ final class Songs {
         } catch (Throwable t) { Match.log("play event " + type, t); }
     }
 
+    /**
+     * 和 QQ音乐“还原”之后做的一样：发歌曲信息变更事件（封面等刷新）；
+     * 改的是正在播放的歌时，再按换歌流程刷新迷你播放条和歌词。
+     */
     static void refreshUi(Object local, Object online) {
         try {
             Object ev = XposedHelpers.newInstance(cls("com.tencent.qqmusic.business.message.q0"), local);
@@ -231,7 +234,7 @@ final class Songs {
             if (playing != local) {
                 // 播放器那份是另一个对象：同样写一遍匹配信息
                 copyOnline(playing, online);
-                XposedHelpers.callMethod(playing, "P8", 2);
+                XposedHelpers.callMethod(playing, Q.SET_MATCH_STATE, 2);
             }
             android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
             main.post(() -> {
@@ -369,7 +372,7 @@ final class Songs {
         long fd = fileDuration(s);
         XposedHelpers.callMethod(s, "Q0", online);
         if (fd > 0) {
-            try { XposedHelpers.callMethod(s, "X7", fd); } catch (Throwable t) { Match.log("set duration", t); }
+            try { XposedHelpers.callMethod(s, Q.SET_DURATION, fd); } catch (Throwable t) { Match.log("set duration", t); }
         }
         android.util.Log.i(Match.TAG, "copy online: file=" + fd + " now=" + duration(s));
     }
@@ -382,10 +385,10 @@ final class Songs {
             int h = (Integer) XposedHelpers.callMethod(up, "h");
             int d = (Integer) XposedHelpers.callMethod(up, "d");
             Object pro = XposedHelpers.callMethod(local, "b");
-            XposedHelpers.callMethod(pro, "A4", h);
-            XposedHelpers.callMethod(pro, "o3", d);
+            XposedHelpers.callMethod(pro, Q.PRO_SET_H, h);
+            XposedHelpers.callMethod(pro, Q.PRO_SET_D, d);
         } catch (Throwable t) { Match.log("apply quality", t); }
-        XposedHelpers.callMethod(local, "P8", 2);
+        XposedHelpers.callMethod(local, Q.SET_MATCH_STATE, 2);
         Class<?> song = cls(SONG);
         cls(SONG_SAVER).getMethod("b", song).invoke(null, local);
         try {

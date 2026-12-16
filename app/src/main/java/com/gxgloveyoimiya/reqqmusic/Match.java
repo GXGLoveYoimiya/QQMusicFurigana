@@ -55,7 +55,7 @@ final class Match {
                     Object local = p.args[0];
                     long fd = Songs.fileDuration(local);
                     if (fd > 0 && Math.abs(Songs.duration(local) - fd) > 1000) {
-                        XposedHelpers.callMethod(local, "X7", fd);
+                        XposedHelpers.callMethod(local, Q.SET_DURATION, fd);
                         Log.i(TAG, "  duration restored to file length " + fd);
                     }
                 } catch (Throwable t) { log("b0 after", t); }

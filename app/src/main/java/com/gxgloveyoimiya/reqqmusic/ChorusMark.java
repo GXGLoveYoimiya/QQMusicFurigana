@@ -9,29 +9,30 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * 播放页进度条上的“副歌”标记（QQ音乐 20.9.8.8：playersong.gg0 的 ImageView A。
+ * 播放页进度条上的“副歌”标记（QQ音乐 SeekBarViewDelegate，20.9.8.8 是 playersong.gg0、21.0.6.8 是 sj0，见 Q；ImageView A。
  * 图是白色的竖线 player_progress_demo_line 或圆点 seekbar_hilight_circle，在 h4() 里用 setColorFilter
  * 染色，部分主题还 setAlpha(0.5)；在 b4() 里按副歌开始时间摆位置）。
- * - 自动：改成进度条已播放部分的颜色、不透明；
- * - 自定义：用用户选的颜色。
- * 两种都不换图，形状和原来一样。
+ * 改成固定的颜色（默认半透明灰 SettingsActivity.DEFAULT_CHORUS_COLOR，或用户自定义的颜色，都含透明度）。
+ * 不换图，形状和原来一样。
  */
 final class ChorusMark {
     private ChorusMark() {}
 
-    static final String DELEGATE = "com.tencent.qqmusic.business.playernew.view.playersong.gg0";
-
     private static boolean custom;
-    private static int customColor;
+    /** 标记颜色（AARRGGBB） */
+    private static int markColor;
 
     static void init(ClassLoader cl, boolean customOn, int color) {
         custom = customOn;
-        customColor = color | 0xFF000000;
-        Class<?> c = XposedHelpers.findClassIfExists(DELEGATE, cl);
+        markColor = customOn ? color : SettingsActivity.DEFAULT_CHORUS_COLOR;
+        Class<?> c = XposedHelpers.findClassIfExists(Q.SEEKBAR_DELEGATE, cl);
         if (c == null) { Log.w(Hook.TAG, "找不到副歌标记所在的类"); return; }
         XC_MethodHook h = new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 try { apply(p.thisObject); } catch (Throwable t) { Log.w(Hook.TAG, "副歌标记上色失败: " + t); }
+                if (p.method.getName().equals("b4")) {
+                    try { center(p.thisObject); } catch (Throwable t) { Log.w(Hook.TAG, "副歌标记定位失败: " + t); }
+                }
             }
         };
         int n = 0;
@@ -43,7 +44,25 @@ final class ChorusMark {
                 n++;
             }
         }
-        Log.i(Hook.TAG, "副歌标记：挂钩 " + n + " 个方法，" + (custom ? "自定义颜色 #" + Integer.toHexString(customColor) : "自动对比"));
+        Log.i(Hook.TAG, "副歌标记：挂钩 " + n + " 个方法，" + (custom ? "自定义颜色" : "默认颜色") + " #" + Integer.toHexString(markColor));
+    }
+
+    /**
+     * b4 把标记控件的左边摆在副歌开始的位置（translationX = 副歌时间占比 × 进度条宽度），图画在控件正中，
+     * 所以标记中心比副歌开始靠右半个控件宽（约 12 像素）。点标记跳到副歌开始后，进度就停在标记左边一点。
+     * 这里把控件左移半个宽度，让标记中心正好对着副歌开始。b4 每次都重新设 translationX，不会越移越多。
+     */
+    private static void center(Object delegate) {
+        Object a = XposedHelpers.getObjectField(delegate, "A");
+        if (!(a instanceof ImageView)) return;
+        ImageView iv = (ImageView) a;
+        if (iv.getVisibility() != android.view.View.VISIBLE) return;
+        float tx = iv.getTranslationX();
+        if (iv.getWidth() > 0) iv.setTranslationX(tx - iv.getWidth() / 2f);
+        else iv.post(() -> {
+            // 还没排版：等排版后再移；期间若 b4 又设了新位置就不动（下一次 b4 会自己处理）
+            if (iv.getTranslationX() == tx && iv.getWidth() > 0) iv.setTranslationX(tx - iv.getWidth() / 2f);
+        });
     }
 
     private static void apply(Object delegate) {
@@ -51,16 +70,11 @@ final class ChorusMark {
         if (!(a instanceof ImageView)) return;
         ImageView iv = (ImageView) a;
         // 形状用 QQ音乐 自己设的图（不同主题下是竖线或圆点），只改颜色和透明度
-        if (custom) {
-            iv.setColorFilter(customColor);
-        } else {
-            // 部分特殊皮肤用自带的彩色图、不染色：保持原样
-            if (iv.getColorFilter() == null) return;
-            // 有些主题下 QQ音乐 把标记设成半透明，又用了很淡的颜色，就和背景混在一起了。
-            // 改成和进度条已播放部分同一个颜色、不透明：这个颜色是按主题设计成在背景上看得清的
-            iv.setColorFilter(themeColor(delegate));
-        }
-        iv.setAlpha(1f);
+        // 部分特殊皮肤用自带的彩色图、不染色：没自定义颜色时保持原样
+        if (!custom && iv.getColorFilter() == null) return;
+        // 滤镜用不透明色（滤镜里的透明度只会让颜色变淡、不会变透明），透明度单独设到控件上
+        iv.setColorFilter(markColor | 0xFF000000);
+        iv.setAlpha((markColor >>> 24) / 255f);
         try {
             Object bar = XposedHelpers.getObjectField(delegate, "q");
             if (bar instanceof android.widget.ProgressBar) {
@@ -131,15 +145,5 @@ final class ChorusMark {
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
         @Override public void setColorFilter(android.graphics.ColorFilter cf) { paint.setColorFilter(cf); }
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
-
-    /** 进度条当前的“已播放”颜色（QQMusicSeekBar.h，没设过为 -1） */
-    private static int themeColor(Object delegate) {
-        try {
-            Object bar = XposedHelpers.getObjectField(delegate, "q");
-            int h = XposedHelpers.getIntField(bar, "h");
-            if (h != -1 && h != 0) return h | 0xFF000000;
-        } catch (Throwable ignored) {}
-        return Color.WHITE;
     }
 }

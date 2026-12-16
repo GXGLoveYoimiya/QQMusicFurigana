@@ -1,7 +1,6 @@
 package com.gxgloveyoimiya.reqqmusic;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Application;
 import android.util.Log;
 import android.widget.Toast;
@@ -185,6 +184,8 @@ final class AutoMatch {
         act.runOnUiThread(() -> {
             try {
                 MatchUi.ensureRes(act);
+                // 用户自己点的匹配（重新自动匹配 / 匹配全部）有待确认时直接打开待确认面板；启动时的后台匹配只提示
+                if (show && Pending.count() > 0) { MatchUi.showPending(act); return; }
                 Toast.makeText(act.getApplicationContext(), MatchUi.t(R.string.match_module_done, a, Pending.count(), n), Toast.LENGTH_LONG).show();
             } catch (Throwable t) { Match.log("module toast", t); }
         });
@@ -241,6 +242,10 @@ final class AutoMatch {
                 }
             } catch (Throwable t) {
                 Match.log("AI judge", t);
+                if (t instanceof java.io.IOException) {
+                    AiJudge.pauseAfterNetworkError();
+                    Log.i(TAG, "  AI unreachable, paused for " + AiJudge.PAUSE_MS / 60_000 + " min");
+                }
             }
         }
         String result = v.kind == 1 ? (v.byAi ? "AI" : "规则") + " → " + v.hit.name + " / " + v.hit.singers + " / " + v.hit.album + " (" + v.hit.id + ")"
@@ -435,41 +440,16 @@ final class AutoMatch {
         static synchronized List<Map.Entry<String, Integer>> list() { return new ArrayList<>(load().entrySet()); }
     }
 
-    /** 待确认列表：点一首 → 选“选择匹配结果”（打开匹配面板）或“不匹配此歌曲” */
-    static void showPending(Activity a) {
-        try { MatchUi.ensureRes(a); } catch (Throwable t) { Match.log("res", t); return; }
-        List<Map.Entry<String, Integer>> list = Pending.list();
-        if (list.isEmpty()) return;
-        String[] items = new String[list.size()];
-        for (int i = 0; i < items.length; i++) {
-            String p = list.get(i).getKey();
-            int r = list.get(i).getValue();
-            int rs = r == R_SINGER ? R.string.match_reason_singer : r == R_MULTI ? R.string.match_reason_multi
-                    : r == R_DURATION ? R.string.match_reason_duration : R.string.match_reason_ai;
-            String n = Pending.note(p);
-            items[i] = p.substring(p.lastIndexOf('/') + 1) + "\n" + MatchUi.t(rs) + (n == null ? "" : "\nAI：" + n);
-        }
-        new AlertDialog.Builder(a)
-                .setTitle(MatchUi.t(R.string.match_pending_title))
-                .setItems(items, (d, which) -> {
-                    String path = list.get(which).getKey();
-                    new AlertDialog.Builder(a)
-                            .setTitle(path.substring(path.lastIndexOf('/') + 1))
-                            .setItems(new String[]{MatchUi.t(R.string.match_pending_choose), MatchUi.t(R.string.match_pending_skip)}, (d2, w2) -> {
-                                if (w2 == 0) {
-                                    Object s = findSong(path);
-                                    if (s != null) MatchUi.show(a, s, () -> {});
-                                } else {
-                                    Pins.put(path, 0L);
-                                }
-                            })
-                            .show();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+    /** 待确认列表（界面见 MatchUi.showPending） */
+    static void showPending(Activity a) { MatchUi.showPending(a); }
+
+    /** 待确认的原因说明 */
+    static int reasonText(int r) {
+        return r == R_SINGER ? R.string.match_reason_singer : r == R_MULTI ? R.string.match_reason_multi
+                : r == R_DURATION ? R.string.match_reason_duration : R.string.match_reason_ai;
     }
 
-    private static Object findSong(String path) {
+    static Object findSong(String path) {
         try {
             Object lib = Match.cl.loadClass("com.tencent.qqmusic.business.userdata.localsong.g").getMethod("s").invoke(null);
             List<?> all = (List<?>) XposedHelpers.callMethod(lib, "N");

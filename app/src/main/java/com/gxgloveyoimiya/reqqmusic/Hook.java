@@ -21,7 +21,7 @@ import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
- * QQ音乐（20.9.8.8 测试）：
+ * QQ音乐（20.9.8.8 / 21.0.6.8 测试）：
  * 1. 歌词加载完成（LyricLoadBean 构造）时，后台给原歌词每句注音，有罗马音歌词就用它校正；
  * 2. 歌词行绘制（com.lyricengine 的行对象 v / SentenceUI20）期间拦截 Canvas.drawText，
  *    在汉字上方用同一画笔缩小字号画假名，高亮颜色、描边会一并生效。
@@ -80,8 +80,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable ignored) {
         }
         // 各功能开关（模块设置页里改，重启 QQ音乐 后生效）
-        boolean furigana = true, guard = false, manual = false, all = false, chorus = false, chorusCustom = false, tagFix = false, moduleMatch = false;
-        int chorusColor = 0xFF31C27C;
+        boolean furigana = true, guard = false, manual = false, all = false, chorus = false, chorusCustom = false, tagFix = false, importFix = false, moduleMatch = false;
+        int chorusColor = SettingsActivity.DEFAULT_CHORUS_COLOR;
         try {
             de.robv.android.xposed.XSharedPreferences sp = new de.robv.android.xposed.XSharedPreferences(BuildConfig.APPLICATION_ID, SettingsActivity.PREFS);
             furigana = sp.getBoolean(SettingsActivity.KEY_FURIGANA, true);
@@ -89,6 +89,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             manual = sp.getBoolean(SettingsActivity.KEY_MATCH_MANUAL, false);
             all = sp.getBoolean(SettingsActivity.KEY_MATCH_ALL, false);
             tagFix = sp.getBoolean(SettingsActivity.KEY_TAG_FIX, false);
+            importFix = sp.getBoolean(SettingsActivity.KEY_IMPORT_FIX, false);
             moduleMatch = sp.getBoolean(SettingsActivity.KEY_MATCH_MODULE, false);
             AiJudge.on = sp.getBoolean(SettingsActivity.KEY_AI_MATCH, false);
             AiJudge.url = sp.getString(SettingsActivity.KEY_AI_URL, SettingsActivity.DEFAULT_AI_URL);
@@ -100,9 +101,11 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "读取设置失败: " + e);
         }
+        Q.init(cl); // 先认出 QQ音乐 版本，后面各功能用到的混淆名按版本选
         Match.init(cl, guard, manual, all);
         if (moduleMatch) try { AutoMatch.init(cl); } catch (Throwable t) { Log.w(TAG, "模块匹配: " + t); }
         if (tagFix) try { TagFix.init(cl); } catch (Throwable t) { Log.w(TAG, "标签修正: " + t); }
+        if (importFix) try { ImportFix.init(cl); } catch (Throwable t) { Log.w(TAG, "导入歌曲区分: " + t); }
         if (chorus) try { ChorusMark.init(cl, chorusCustom, chorusColor); } catch (Throwable t) { Log.w(TAG, "副歌标记: " + t); }
         // QQ音乐启动（Application 创建完）后检查模块更新；设置里关掉了就什么都不做
         try {
