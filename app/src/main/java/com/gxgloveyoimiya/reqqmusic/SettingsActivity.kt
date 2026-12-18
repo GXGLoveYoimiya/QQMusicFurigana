@@ -104,6 +104,13 @@ import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Translate
 import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.icon.extended.Update
+import top.yukonga.miuix.kmp.icon.extended.Merge
+import top.yukonga.miuix.kmp.icon.extended.Edit
+import top.yukonga.miuix.kmp.icon.extended.Theme
+import top.yukonga.miuix.kmp.icon.extended.Pin
+import top.yukonga.miuix.kmp.icon.extended.Rename
+import top.yukonga.miuix.kmp.icon.extended.HorizontalSplit
+import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
@@ -153,6 +160,9 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_AI_PROVIDER_MODE = "ai_provider_mode"
         const val DEFAULT_AI_URL = "https://api.openai.com/v1"
         const val KEY_CHORUS_MARK = "chorus_mark"
+        const val KEY_LYRIC_TITLE = "lyric_title"
+        const val KEY_LYRIC_TITLE_RUBY = "lyric_title_ruby"
+        const val KEY_LYRIC_TITLE_SPLIT = "lyric_title_split"
         const val KEY_CHORUS_CUSTOM = "chorus_custom"
         const val KEY_CHORUS_COLOR = "chorus_color"
         /** 自定义副歌标记的默认颜色：半透明灰（AARRGGBB），设置页和 Hook 共用 */
@@ -212,9 +222,18 @@ private val FEATURES = listOf(
     SettingsActivity.KEY_MATCH_MODULE to false,
     SettingsActivity.KEY_AI_MATCH to false,
     SettingsActivity.KEY_CHORUS_MARK to false,
+    SettingsActivity.KEY_LYRIC_TITLE to false,
+    SettingsActivity.KEY_LYRIC_TITLE_RUBY to false,
+    SettingsActivity.KEY_LYRIC_TITLE_SPLIT to false,
 )
 
-private fun countEnabled(prefs: SharedPreferences) = FEATURES.count { (k, d) -> prefs.getBoolean(k, d) }
+private fun countEnabled(prefs: SharedPreferences): Int {
+    val lyricTitleOn = prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false)
+    return FEATURES.count { (k, d) ->
+        if ((k == SettingsActivity.KEY_LYRIC_TITLE_RUBY || k == SettingsActivity.KEY_LYRIC_TITLE_SPLIT) && !lyricTitleOn) false
+        else prefs.getBoolean(k, d)
+    }
+}
 
 private sealed interface UpdateState {
     data object Idle : UpdateState
@@ -529,6 +548,38 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
             Group {
                 PrefSwitch(prefs, SettingsActivity.KEY_FURIGANA, true, MiuixIcons.Regular.Notes,
                     R.string.pref_furigana, R.string.pref_furigana_summary, onChange)
+                var lyricTitle by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false)) }
+                SwitchPreference(
+                    title = stringResource(R.string.pref_lyric_title),
+                    summary = stringResource(R.string.pref_lyric_title_summary),
+                    startAction = { RowIcon(MiuixIcons.Regular.Play) },
+                    checked = lyricTitle,
+                    onCheckedChange = { v ->
+                        lyricTitle = v
+                        prefs.edit().putBoolean(SettingsActivity.KEY_LYRIC_TITLE, v).commit()
+                        onChange()
+                    },
+                )
+                // 只有开启“在播放控件中显示歌词”时，才显示它的两个附属开关
+                if (lyricTitle) {
+                    PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_RUBY, false, MiuixIcons.Regular.Edit,
+                        R.string.pref_lyric_title_ruby, R.string.pref_lyric_title_ruby_summary, onChange)
+                    PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, false, MiuixIcons.Regular.HorizontalSplit,
+                        R.string.pref_lyric_title_split, R.string.pref_lyric_title_split_summary, onChange)
+                }
+            }
+        }
+        item {
+            SmallTitle(stringResource(R.string.settings_section_player))
+            Group { ChorusPrefs(prefs, onChange) }
+        }
+        item {
+            SmallTitle(stringResource(R.string.settings_section_files))
+            Group {
+                PrefSwitch(prefs, SettingsActivity.KEY_TAG_FIX, false, MiuixIcons.Regular.Rename,
+                    R.string.pref_tag_fix, R.string.pref_tag_fix_summary, onChange)
+                PrefSwitch(prefs, SettingsActivity.KEY_IMPORT_FIX, false, MiuixIcons.Regular.Import,
+                    R.string.pref_import_fix, R.string.pref_import_fix_summary, onChange)
             }
         }
         item {
@@ -540,19 +591,6 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
                 PrefSwitch(prefs, SettingsActivity.KEY_MATCH_MANUAL, false, MiuixIcons.Regular.Search,
                     R.string.pref_match_manual, R.string.pref_match_manual_summary, onChange)
             }
-        }
-        item {
-            SmallTitle(stringResource(R.string.settings_section_files))
-            Group {
-                PrefSwitch(prefs, SettingsActivity.KEY_TAG_FIX, false, MiuixIcons.Regular.Notes,
-                    R.string.pref_tag_fix, R.string.pref_tag_fix_summary, onChange)
-                PrefSwitch(prefs, SettingsActivity.KEY_IMPORT_FIX, false, MiuixIcons.Regular.Import,
-                    R.string.pref_import_fix, R.string.pref_import_fix_summary, onChange)
-            }
-        }
-        item {
-            SmallTitle(stringResource(R.string.settings_section_player))
-            Group { ChorusPrefs(prefs, onChange) }
         }
     }
 
@@ -750,12 +788,18 @@ private fun RowIcon(v: ImageVector) {
 private fun PrefSwitch(
     prefs: SharedPreferences, key: String, def: Boolean, icon: ImageVector,
     title: Int, summary: Int, onChange: () -> Unit = {},
+) = PrefSwitch(prefs, key, def, { RowIcon(icon) }, title, summary, onChange)
+
+@Composable
+private fun PrefSwitch(
+    prefs: SharedPreferences, key: String, def: Boolean, icon: @Composable () -> Unit,
+    title: Int, summary: Int, onChange: () -> Unit = {},
 ) {
     var on by remember { mutableStateOf(prefs.getBoolean(key, def)) }
     SwitchPreference(
         title = stringResource(title),
         summary = stringResource(summary),
-        startAction = { RowIcon(icon) },
+        startAction = icon,
         checked = on,
         onCheckedChange = { v -> on = v; prefs.edit().putBoolean(key, v).commit(); onChange() },
     )
@@ -777,7 +821,7 @@ private fun ChorusPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     SwitchPreference(
         title = stringResource(R.string.pref_chorus_mark),
         summary = stringResource(R.string.pref_chorus_mark_summary),
-        startAction = { RowIcon(MiuixIcons.Regular.Tune) },
+        startAction = { RowIcon(MiuixIcons.Regular.Pin) },
         checked = on,
         onCheckedChange = { v -> on = v; prefs.edit().putBoolean(SettingsActivity.KEY_CHORUS_MARK, v).commit(); onChange() },
     )
@@ -785,7 +829,7 @@ private fun ChorusPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         SwitchPreference(
             title = stringResource(R.string.pref_chorus_custom),
             summary = stringResource(R.string.pref_chorus_custom_summary),
-            startAction = { RowIcon(MiuixIcons.Regular.Layers) },
+            startAction = { RowIcon(MiuixIcons.Regular.Theme) },
             checked = custom,
             onCheckedChange = { v -> custom = v; prefs.edit().putBoolean(SettingsActivity.KEY_CHORUS_CUSTOM, v).commit() },
         )
@@ -879,7 +923,7 @@ private fun MatchModePrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         title = stringResource(R.string.pref_match_mode),
         // 选项名放进说明第一行，右侧不显示：日文、英文的选项名很长，放右边会把标题和说明挤成窄条
         summary = names[mode] + "\n" + descs[mode],
-        startAction = { RowIcon(MiuixIcons.Regular.Ok) },
+        startAction = { RowIcon(MiuixIcons.Regular.Merge) },
         items = names,
         selectedIndex = mode,
         showValue = false,

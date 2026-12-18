@@ -32,6 +32,8 @@ final class Q {
     static final String SONG_CHANGED_EVENT = "com.tencent.qqmusic.business.message.r0";
     // 主进程拿播放器接口（common.ipc.b0 的静态方法，返回 common.ipc.d）
     static final String PLAYER_GET = "u";
+    // 播放进程的 MediaSessionUpdateController（找不到时 LyricTitle 会在同一个包里按特征找）
+    static final String MEDIA_SESSION_CONTROLLER = "com.tencent.qqmusicplayerprocess.servicenew.mediasession.s";
 
     /** 启动时核对几个关键名字的返回类型，对不上说明 QQ音乐 又更新了，记一笔方便排查 */
     static void init(ClassLoader cl) {

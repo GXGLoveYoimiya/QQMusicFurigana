@@ -73,12 +73,37 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
-        if (!"com.tencent.qqmusic".equals(lp.packageName) || !lp.packageName.equals(lp.processName)) return;
-        ClassLoader cl = lp.classLoader;
+        boolean systemUi = "com.android.systemui".equals(lp.packageName);
+        if (!"com.tencent.qqmusic".equals(lp.packageName) && !systemUi) return;
         try { // 调试用：setprop debug.reqqmusic.off 1 时整个模块不生效，用来对比原版表现
             if ("1".equals(Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.reqqmusic.off"))) return;
         } catch (Throwable ignored) {
         }
+        // 系统界面：“为播放控件中的歌词注音”（在播放卡片的歌名上画注音）；“拆分播放控件中的长句”里放不下的句子缩小字号
+        if (systemUi) {
+            if (!lp.packageName.equals(lp.processName)) return;
+            boolean ruby = pref(SettingsActivity.KEY_LYRIC_TITLE_RUBY), fit = pref(SettingsActivity.KEY_LYRIC_TITLE_SPLIT);
+            if (pref(SettingsActivity.KEY_LYRIC_TITLE) && (ruby || fit)) try { ControlRuby.initSystemUi(lp.classLoader, ruby, fit); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
+            return;
+        }
+        // 播放进程：只做“在播放控件中显示歌词”（媒体会话由播放进程更新），其它功能都只在主进程
+        if ("com.tencent.qqmusic:QQPlayerService".equals(lp.processName)) {
+            if (pref(SettingsActivity.KEY_LYRIC_TITLE)) {
+                try { LyricTitle.init(lp.classLoader); } catch (Throwable t) { Log.w(TAG, "控件歌词: " + t); }
+                if (pref(SettingsActivity.KEY_LYRIC_TITLE_SPLIT))
+                {
+                    try { ControlRuby.hookRemoteSplit(lp.classLoader); } catch (Throwable t) { Log.w(TAG, "控件长句拆分: " + t); }
+                    try { ControlRuby.markFit(); } catch (Throwable t) { Log.w(TAG, "控件歌词缩小字号: " + t); }
+                }
+                if (pref(SettingsActivity.KEY_LYRIC_TITLE_RUBY)) {
+                    controlRuby = true;
+                    try { ControlRuby.initPlayer(lp.classLoader); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
+                }
+            }
+            return;
+        }
+        if (!lp.packageName.equals(lp.processName)) return;
+        ClassLoader cl = lp.classLoader;
         // 各功能开关（模块设置页里改，重启 QQ音乐 后生效）
         boolean furigana = true, guard = false, manual = false, all = false, chorus = false, chorusCustom = false, tagFix = false, importFix = false, moduleMatch = false;
         int chorusColor = SettingsActivity.DEFAULT_CHORUS_COLOR;
@@ -90,6 +115,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             all = sp.getBoolean(SettingsActivity.KEY_MATCH_ALL, false);
             tagFix = sp.getBoolean(SettingsActivity.KEY_TAG_FIX, false);
             importFix = sp.getBoolean(SettingsActivity.KEY_IMPORT_FIX, false);
+            controlRuby = sp.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false) && sp.getBoolean(SettingsActivity.KEY_LYRIC_TITLE_RUBY, false);
             moduleMatch = sp.getBoolean(SettingsActivity.KEY_MATCH_MODULE, false);
             AiJudge.on = sp.getBoolean(SettingsActivity.KEY_AI_MATCH, false);
             AiJudge.url = sp.getString(SettingsActivity.KEY_AI_URL, SettingsActivity.DEFAULT_AI_URL);
@@ -364,6 +390,19 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
 
     /** 调试：setprop debug.reqqmusic.skip "canvas,bmp" 之类，跳过指定挂钩（查性能问题时逐个排除） */
     private static String skipList;
+    /** 读一个默认关闭的开关；读不到按关闭处理 */
+    private static boolean pref(String key) {
+        try {
+            return new de.robv.android.xposed.XSharedPreferences(BuildConfig.APPLICATION_ID, SettingsActivity.PREFS).getBoolean(key, false);
+        } catch (Throwable e) {
+            Log.w(TAG, "读取设置失败: " + e);
+            return false;
+        }
+    }
+
+    /** “为播放控件中的歌词注音”：主进程把整首注音写给播放进程 */
+    static volatile boolean controlRuby;
+
     static boolean skip(String k) {
         if (skipList == null) {
             try { skipList = "," + Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.reqqmusic.skip") + ","; }
@@ -396,6 +435,19 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 String sig = lines.size() + "|" + romaLines.size() + "|" + lines.get(0)[0] + "|" + lines.get(lines.size() - 1)[0];
                 if (sig.equals(lastSong)) return;
                 lastSong = sig;
+                if (controlRuby) ControlRuby.markMainSong(sig);
+                // 若播放进程后台切歌时已算好并写入共享缓存，直接复用，免去 1.5 秒等待和词典重载
+                List<String> cachedTexts = new ArrayList<>();
+                if (controlRuby && ControlRuby.loadSongInto(lines, sentenceCache, cachedTexts)) {
+                    songJapanese = true;
+                    currentSentences = cachedTexts;
+                    pushRecent(cachedTexts);
+                    songPending = false;
+                    lineCache.clear();
+                    refreshLyrics();
+                    Log.i(TAG, "命中共享注音缓存：" + cachedTexts.size() + " 句，首句：" + cachedTexts.get(0));
+                    return;
+                }
                 // 切歌时 QQ音乐 同时在换封面、做转场动画；词典加载要分配上百 MB，马上开始会让主线程等 GC，
                 // 封面迟迟换不过来。稍等界面换完再开始（这期间画到的行照常排队，整首算完后统一用整首的结果）
                 if (main == null) main = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -411,8 +463,20 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         Log.i(TAG, "已挂钩歌词加载");
     }
 
+    /** 把一首歌放到“最近几首”最前面，只留 3 首；主线程和注音线程都会调用 */
+    private static void pushRecent(List<String> texts) {
+        synchronized (recentSongs) {
+            recentSongs.add(0, texts);
+            while (recentSongs.size() > 3) recentSongs.remove(recentSongs.size() - 1);
+        }
+    }
+
+    static void runInWorker(Runnable r) {
+        worker.execute(r);
+    }
+
     /** 取出歌词对象里每句的 [文本, 开始时间]。 */
-    private static List<Object[]> sentences(Object lyric) {
+    static List<Object[]> sentences(Object lyric) {
         List<Object[]> out = new ArrayList<>();
         try {
             Object list = XposedHelpers.getObjectField(lyric, "e");
@@ -428,7 +492,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         return out;
     }
 
-    private static void annotateSong(List<Object[]> lines, List<Object[]> roma) {
+    static void annotateSong(List<Object[]> lines, List<Object[]> roma) {
         try {
             boolean byIndex = roma.size() == lines.size();
             List<String> texts = new ArrayList<>();
@@ -500,8 +564,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 done++;
             }
             currentSentences = texts;
-            recentSongs.add(0, texts);
-            while (recentSongs.size() > 3) recentSongs.remove(recentSongs.size() - 1);
+            pushRecent(texts);
+            if (controlRuby && jp) ControlRuby.save(recentSongs, sentenceCache);
             lineCache.clear();
             final List<String> words = new ArrayList<>(Furigana.pendingWords.get());
             Furigana.pendingWords.get().clear();
@@ -530,6 +594,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     }
                     Furigana.pendingWords.get().clear();
                     lineCache.clear();
+                    if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
                     refreshLyrics();
                     scheduleRelease();
                     });

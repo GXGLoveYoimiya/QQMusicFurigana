@@ -83,6 +83,12 @@
     <string name="pref_chorus_custom">色を指定</string>
     <string name="pref_chorus_custom_summary">指定した色でサビの目印を表示します</string>
     <string name="pref_chorus_color">目印の色</string>
+    <string name="pref_lyric_title">再生コントロールに歌詞を表示</string>
+    <string name="pref_lyric_title_summary">Bluetooth に接続していなくても、通知パネルとロック画面の再生コントロールに歌詞を 1 行ずつ表示します。QQ音楽 の Bluetooth 歌詞機能を使用します。オンの間、アーティスト欄は「曲名-アーティスト」と表示されます</string>
+    <string name="pref_lyric_title_ruby">再生コントロールの歌詞にふりがなを付ける</string>
+    <string name="pref_lyric_title_ruby_summary">通知パネルとロック画面の再生コントロールに表示される歌詞の上にふりがなを表示します。「再生コントロールに歌詞を表示」をオンにし、LSPosed でモジュールのスコープに「システム UI」を追加する必要があります。変更は端末の再起動後に反映されます</string>
+    <string name="pref_lyric_title_split">再生コントロールの長い歌詞を分割</string>
+    <string name="pref_lyric_title_split_summary">日本語、英語、中国語の長い歌詞を数行に分け、元の歌詞のタイミングに合わせて再生コントロールに順に表示します。中国語はスペース、句読点、歌の区切りで分割し、分割できない行は文字を小さくして表示します。この表示には LSPosed でスコープに「システム UI」を追加し、端末を再起動する必要があります。「再生コントロールに歌詞を表示」をオンにする必要があります</string>
     <string name="pref_tag_fix">ローカル曲のタグ修正</string>
     <string name="pref_tag_fix_summary">システムのパーサーでローカル曲の曲名・アーティスト・アルバムを読み直し、QQ音楽がタグを読み取る際の欠落や文字化けを修正します。タグがない場合はファイル名からトラック番号を除きます。今後スキャンする曲に適用されます</string>
     <string name="pref_import_fix">インポートした曲をダウンロード曲と区別</string>

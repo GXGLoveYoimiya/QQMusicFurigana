@@ -83,6 +83,12 @@
     <string name="pref_chorus_custom">自定义颜色</string>
     <string name="pref_chorus_custom_summary">使用指定颜色显示副歌标记</string>
     <string name="pref_chorus_color">标记颜色</string>
+    <string name="pref_lyric_title">在播放控件中显示歌词</string>
+    <string name="pref_lyric_title_summary">不连接蓝牙时，也在通知栏和锁屏的播放控件中逐句显示歌词，使用 QQ音乐 自带的蓝牙歌词。开启后，歌手一栏显示为“歌名-歌手”</string>
+    <string name="pref_lyric_title_ruby">为播放控件中的歌词注音</string>
+    <string name="pref_lyric_title_ruby_summary">在通知栏和锁屏播放控件中的歌词上方显示注音。需同时开启“在播放控件中显示歌词”，并在 LSPosed 中为模块勾选“系统界面”。更改后需重启手机才会生效</string>
+    <string name="pref_lyric_title_split">拆分播放控件中的长句</string>
+    <string name="pref_lyric_title_split_summary">把日文、英文和中文歌的长句拆成几段，依次显示在播放控件中，每段跟随原歌词的时间。中文按空格、标点或演唱停顿拆，拆不开的句子会缩小字号显示，这部分需在 LSPosed 中为模块勾选“系统界面”，并重启手机后生效。需同时开启“在播放控件中显示歌词”</string>
     <string name="pref_tag_fix">本地歌曲标签修正</string>
     <string name="pref_tag_fix_summary">使用系统解析器重新读取本地歌曲的歌名、歌手和专辑，修正 QQ音乐 读取标签时出现的缺失、乱码等问题；无标签时去掉文件名中的音轨号。仅对之后扫描的歌曲生效</string>
     <string name="pref_import_fix">区分导入歌曲和下载歌曲</string>

@@ -83,6 +83,12 @@
     <string name="pref_chorus_custom">Custom color</string>
     <string name="pref_chorus_custom_summary">Shows the chorus marker in the selected color</string>
     <string name="pref_chorus_color">Marker color</string>
+    <string name="pref_lyric_title">Show lyrics in media controls</string>
+    <string name="pref_lyric_title_summary">Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth, using QQ Music\'s built-in Bluetooth lyrics. While on, the artist line shows \"Title-Artist\"</string>
+    <string name="pref_lyric_title_ruby">Add furigana to lyrics in media controls</string>
+    <string name="pref_lyric_title_ruby_summary">Shows furigana above the lyrics in the media controls on the notification shade and lock screen. Requires \"Show lyrics in media controls\", and System UI must be selected in the module\'s LSPosed scope. Changes take effect after restarting the phone</string>
+    <string name="pref_lyric_title_split">Split long lines in media controls</string>
+    <string name="pref_lyric_title_split_summary">Splits long Japanese, English and Chinese lines into shorter parts and shows them one after another in the media controls, following the original timing. Chinese lines are split at spaces, punctuation or pauses in the singing; lines that can\'t be split are shown in a smaller size, which requires System UI in the module\'s LSPosed scope and a phone restart. Requires \"Show lyrics in media controls\"</string>
     <string name="pref_tag_fix">Local song tag fix</string>
     <string name="pref_tag_fix_summary">Re-reads the title, artist and album of local songs with the system parser to fix missing or garbled tags read by QQ Music. When a file has no tags, the track number is removed from the file name. Applies to songs scanned afterwards</string>
     <string name="pref_import_fix">Tell imported songs from downloads</string>

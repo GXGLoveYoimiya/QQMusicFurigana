@@ -39,6 +39,8 @@ final class ImportFix {
     private static final String TAG = Hook.TAG;
     /** 正在转换的在线歌曲 ID → 删除那一步做完时放行 */
     private static final Map<Long, CountDownLatch> CONVERTING = new ConcurrentHashMap<>();
+    /** 写库时清掉过文件信息的路径（每个只记一次日志） */
+    private static final java.util.Set<String> CLEARED = ConcurrentHashMap.newKeySet();
 
     static void init(ClassLoader cl) {
         Class<?> song = XposedHelpers.findClass(Songs.SONG, cl);
@@ -49,6 +51,25 @@ final class ImportFix {
                     String path = (String) p.args[0];
                     if (path != null && !counts(storage, path)) p.setResult(null);
                 } catch (Throwable t) { Match.log("import tag", t); }
+            }
+        });
+        // 3. 转换后 QQ音乐 内存里还留着旧的在线歌对象（带着导入文件的路径），之后会被原样存回歌曲表，
+        //    下次启动又被当成下载。所有歌曲写库都经过 transSong(SongInfo) 生成数据：在线歌（type 2）
+        //    带着不算数的文件路径时，把文件信息清掉，和转换时 removeFromLocal 清的那几项一致。
+        XposedHelpers.findAndHookMethod("com.tencent.qqmusic.common.db.table.music.d", cl, "transSong", song, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                try {
+                    if (!(p.getResult() instanceof ContentValues)) return;
+                    ContentValues cv = (ContentValues) p.getResult();
+                    Integer type = cv.getAsInteger("type");
+                    String file = cv.getAsString("file");
+                    if (type == null || type != 2 || file == null || file.isEmpty() || counts(storage, file)) return;
+                    cv.put("file", "");
+                    cv.put("download_time", 0);
+                    cv.put("parentPath", "");
+                    cv.put("interval", -1);
+                    if (CLEARED.add(file)) Log.i(TAG, "import fix: keep download info off " + file);
+                } catch (Throwable t) { Match.log("import save", t); }
             }
         });
         XposedHelpers.findAndHookMethod("com.tencent.qqmusic.common.db.adapter.d", cl, Q.DEL_LOCAL_SONG, song, new XC_MethodHook() {

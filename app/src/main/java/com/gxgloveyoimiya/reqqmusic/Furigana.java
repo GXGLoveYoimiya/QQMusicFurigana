@@ -91,6 +91,86 @@ public final class Furigana {
         }
     }
 
+    // ---------- 词表（JMdict：全是汉字、两个字以上的词及读音），用来判断相邻的名词是不是一个复合词 ----------
+    /** 整个词表（每行“词\t读音”，按词排序）和每行的起点；不拆成 Map，省内存 */
+    private static volatile String words;
+    private static volatile int[] wordAt;
+
+    /** 词表里这个词的读音（平假名）；不是词表里的词返回 null。 */
+    static String wordReading(String w) {
+        String all = words;
+        int[] at = wordAt;
+        if (all == null) {
+            synchronized (Furigana.class) {
+                if (words == null) {
+                    StringBuilder b = new StringBuilder();
+                    try (InputStream in = open("com/gxgloveyoimiya/reqqmusic/words.txt")) {
+                        java.io.Reader r = new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8);
+                        char[] buf = new char[8192];
+                        for (int n; (n = r.read(buf)) > 0; ) b.append(buf, 0, n);
+                    } catch (Exception e) {
+                        b.setLength(0);
+                    }
+                    int lines = 0;
+                    for (int i = 0; i < b.length(); i++) if (b.charAt(i) == '\n') lines++;
+                    int[] a = new int[lines];
+                    for (int i = 0, k = 0, start = 0; i < b.length(); i++)
+                        if (b.charAt(i) == '\n') { a[k++] = start; start = i + 1; }
+                    wordAt = a;
+                    words = b.toString();
+                }
+                all = words;
+                at = wordAt;
+            }
+        }
+        int lo = 0, hi = at.length - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1, st = at[mid], tab = all.indexOf('\t', st);
+            int c = compare(all, st, tab, w);
+            if (c == 0) {
+                int e = all.indexOf('\n', tab);
+                if (e > tab + 1 && all.charAt(e - 1) == '\r') e--; // 词表万一被转成 CRLF
+                return all.substring(tab + 1, e);
+            }
+            if (c < 0) lo = mid + 1; else hi = mid - 1;
+        }
+        return null;
+    }
+
+    /** all[from,to) 与 w 按字符比较（词表按 Unicode 码位排序，全是 BMP 汉字，和 String.compareTo 一致） */
+    private static int compare(String all, int from, int to, String w) {
+        int n = Math.min(to - from, w.length());
+        for (int i = 0; i < n; i++) {
+            int d = all.charAt(from + i) - w.charAt(i);
+            if (d != 0) return d;
+        }
+        return (to - from) - w.length();
+    }
+
+    /**
+     * 整词读音 d 和逐段拼出的读音只在某一段里不同（连浊 こと→ごと、促音 いち→いっ、小 しょう→こ）才采用；
+     * 好几段都不一样多半是同形的别的词（二度 にど／ふたたび），不用。
+     */
+    static boolean onePartDiffers(Ruby r, String d) {
+        String a = r.reading;
+        if (r.parts == null) return false;
+        int pre = 0, max = Math.min(a.length(), d.length());
+        while (pre < max && a.charAt(pre) == d.charAt(pre)) pre++;
+        int suf = 0;
+        while (suf < max - pre && a.charAt(a.length() - 1 - suf) == d.charAt(d.length() - 1 - suf)) suf++;
+        int from = pre, to = a.length() - suf; // a 里不同的部分 [from, to)
+        int at = 0, first = -1, last = -1;
+        for (int k = 0; k < r.parts.size(); k++) {
+            int len = r.parts.get(k).reading.length();
+            if (first < 0 && from < at + len) first = k;
+            if (to - 1 < at + len && last < 0) last = k;
+            at += len;
+        }
+        if (at != a.length()) return false;
+        if (to <= from) return true; // 只是多出几个假名（插入在一处）
+        return first >= 0 && first == last;
+    }
+
     // ---------- 艺人名单（日文维基百科：歌手/声优/作词作曲/乐队等词条名及其读音） ----------
     private static volatile java.util.Map<String, String> names;
     private static volatile int nameMax;
@@ -341,6 +421,14 @@ public final class Furigana {
             boolean kanjiOnly = true;
             for (char c : w.toCharArray()) if (!Kana.isKanji(c)) kanjiOnly = false;
             if (!kanjiOnly) continue; // 数字＋量词按数字规则读
+            String d = wordReading(w);
+            if (d != null) { // 词表里的复合词：用整词读音（影法師 かげぼうし、夢見心地 ゆめみごこち）
+                if (!d.equals(r.reading) && onePartDiffers(r, d)) {
+                    if (out == null) out = new ArrayList<>(rubies);
+                    out.set(i, new Ruby(r.start, r.end, d, r.parts));
+                }
+                continue;
+            }
             String v = names().get(w);
             if (v != null) {
                 String rd = Kana.toHiragana(v.substring(v.indexOf('	') + 1).replace(" ", ""));
@@ -363,23 +451,40 @@ public final class Furigana {
 
     /**
      * 按日文注音的习惯，一个词标一个整体读音：词典按最短单位切词（不+器用、影+法師、一+世+一+代、１+０+回+目），
-     * 紧挨着的几段若同属一个复合词（接头辞＋词、词＋接尾辞、名词＋名词、数字＋量词），合成一段；
-     * 不同的词（涙｜溢れ、全部｜君、時折｜負け）仍各标各的。
+     * 紧挨着的几段若同属一个复合词（接头辞＋词、词＋接尾辞、数字＋量词，以及合起来是词表里的词的名词＋名词），合成一段；
+     * 不同的词（涙｜溢れ、全部｜君、時折｜負け、明日｜世界）仍各标各的。
      */
     static List<Ruby> byWord(List<Ruby> rubies, List<Token> tokens, String line) {
         if (rubies.size() < 2) return rubies;
-        List<Ruby> out = new ArrayList<>();
-        List<Ruby> run = new ArrayList<>();
+        // 先把一定是一个词的（接头辞/接尾辞、数字＋量词）合成单元；单元之间记下是不是“名词＋名词”
+        List<List<Ruby>> units = new ArrayList<>();
+        List<Boolean> nounNoun = new ArrayList<>(); // nounNoun[k]：单元 k 和 k+1 紧挨着、是名词＋名词
         for (Ruby r : rubies) {
-            if (!run.isEmpty()) {
-                Ruby p = run.get(run.size() - 1);
-                if (p.end == r.start && sameWord(tokenAt(tokens, p.end - 1), tokenAt(tokens, r.start), line)) { run.add(r); continue; }
-                out.add(join(run));
-                run.clear();
+            if (!units.isEmpty()) {
+                List<Ruby> u = units.get(units.size() - 1);
+                Ruby p = u.get(u.size() - 1);
+                int link = p.end == r.start ? link(tokenAt(tokens, p.end - 1), tokenAt(tokens, r.start), line) : 0;
+                if (link == 2) { u.add(r); continue; }
+                nounNoun.add(link == 1);
             }
-            run.add(r);
+            List<Ruby> u = new ArrayList<>();
+            u.add(r);
+            units.add(u);
         }
-        out.add(join(run));
+        // 名词＋名词：合起来是词表里的一个词才算复合词（自己嫌悪、影法師），取最长的；
+        // 否则是两个词（明日｜世界、今｜永遠），各标各的
+        List<Ruby> out = new ArrayList<>();
+        for (int i = 0; i < units.size(); ) {
+            int j = i;
+            for (int m = i + 1; m < units.size() && nounNoun.get(m - 1); m++) {
+                List<Ruby> um = units.get(m);
+                if (wordReading(line.substring(units.get(i).get(0).start, um.get(um.size() - 1).end)) != null) j = m;
+            }
+            List<Ruby> run = new ArrayList<>();
+            for (int k = i; k <= j; k++) run.addAll(units.get(k));
+            out.add(join(run));
+            i = j + 1;
+        }
         return out;
     }
 
@@ -400,27 +505,27 @@ public final class Furigana {
         return null;
     }
 
-    /** a、b 两个相邻的词是否合起来是一个复合词。 */
-    private static boolean sameWord(Token a, Token b, String line) {
-        if (a == null || b == null) return false;
-        if (a == b) return true;
+    /** a、b 两个相邻的词的关系：0 是两个词；1 名词＋名词（是不是复合词要查词表）；2 一定是一个词。 */
+    private static int link(Token a, Token b, String line) {
+        if (a == null || b == null) return 0;
+        if (a == b) return 2;
         // 后一个词带送假名（自分｜磨き、この先｜幸せ）：是另一个词，分开标
-        for (char c : b.getSurface().toCharArray()) if (!Kana.isKanji(c) && !Kana.isWideDigit(c)) return false;
+        for (char c : b.getSurface().toCharArray()) if (!Kana.isKanji(c) && !Kana.isWideDigit(c)) return 0;
         // 名词后面的 君 在歌词里是“你”（全部｜君），不是称呼后缀 くん
-        if (b.getSurface().equals("君") && !"人名".equals(a.getPartOfSpeechLevel3())) return false;
+        if (b.getSurface().equals("君") && !"人名".equals(a.getPartOfSpeechLevel3())) return 0;
         String a1 = a.getPartOfSpeechLevel1(), b1 = b.getPartOfSpeechLevel1();
-        if ("接頭辞".equals(a1) || "接尾辞".equals(b1)) return true;
+        if ("接頭辞".equals(a1) || "接尾辞".equals(b1)) return 2;
         boolean aNum = "数詞".equals(a.getPartOfSpeechLevel2()) || Kana.isWideDigit(a.getSurface().charAt(0));
         boolean bNum = "数詞".equals(b.getPartOfSpeechLevel2()) || Kana.isWideDigit(b.getSurface().charAt(0));
-        if (aNum && (bNum || String.valueOf(b.getPartOfSpeechLevel3()).contains("助数詞"))) return true;
+        if (aNum && (bNum || String.valueOf(b.getPartOfSpeechLevel3()).contains("助数詞"))) return 2;
         if (bNum) { // 数词后面紧跟假名是“数数”的另一个词（二人｜一つ）；一世一代 这种仍是一个词
             int e = b.getPosition() + b.getSurface().length();
-            if (e < line.length() && Kana.isKana(line.charAt(e))) return false;
+            if (e < line.length() && Kana.isKana(line.charAt(e))) return 0;
             // 后面还接着汉字：四字熟语的后半（一世｜一代、三日｜三晩）
-            if (e < line.length() && Kana.isKanji(line.charAt(e)) && ("名詞".equals(a1) || "接尾辞".equals(a1))) return true;
+            if (e < line.length() && Kana.isKanji(line.charAt(e)) && ("名詞".equals(a1) || "接尾辞".equals(a1))) return 2;
         }
         // 名词＋名词（影＋法師、自問＋自答）；代名词（君、僕）是单独的词
-        return "名詞".equals(a1) && "名詞".equals(b1);
+        return "名詞".equals(a1) && "名詞".equals(b1) ? 1 : 0;
     }
 
     /**
